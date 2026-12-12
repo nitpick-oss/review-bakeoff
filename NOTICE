@@ -1,0 +1,6 @@
+review-bakeoff
+Copyright 2026 The nitpick authors.
+
+This repository fetches, and does not copy, the offline set of the Martian Code Review Bench
+(https://github.com/withmartian/code-review-benchmark, MIT licence) and runs the tools Mira
+(Apache-2.0) and OpenHands (MIT), which belong to their authors.
