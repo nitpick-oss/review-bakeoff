@@ -103,3 +103,23 @@ those; neither was done.
 - A `git fetch` on keycloak timed out after 900 s and killed the runner; it is now a failed pull request. Keycloak was rerun.
 
 Raw outputs: `results-deep-run/`.
+
+## Re-judge with OpenAI judges (same 9 pull requests, same outputs)
+
+The author chose these judges. Only the judge changed: extraction, dedup and three judge passes were rerun through
+OpenRouter with `openai/gpt-6.1-terra` and `openai/gpt-6.2-sol`. Gap = Mira minus deep-review, 10,000 resamples of pull
+requests, seed 1.
+
+| Judge | Mira F1 (P / R) | deep-review F1 (P / R) | Gap 95% interval | Mira ahead |
+|---|---|---|---|---|
+| deepseek-flash-latest | 42.1 (50.0 / 36.4) | 38.7 (35.0 / 43.4) | -11.4 to +17.5 | 66% |
+| gpt-6.1-terra | 41.5 (55.0 / 33.3) | 35.1 (31.7 / 39.4) | -7.3 to +20.5 | 81% |
+| gpt-6.2-sol | 42.1 (50.0 / 36.4) | 36.8 (32.6 / 42.4) | -7.5 to +18.5 | 79% |
+
+- All three judges keep the shape: deep-review has higher recall and lower precision, and Mira's F1 is 41.5 to 42.1.
+- Every interval contains zero, so no judge separates the tools. The point estimates favour Mira by 3.4 to 6.4 points.
+- The three passes of each OpenAI judge were identical, so pass spread says nothing about judge noise here.
+- This does not restore the November result (deep-review ahead). It also does not show a regression: 9 pull requests,
+  one run, one model snapshot.
+
+Raw outputs: `results-deep-run/rejudge/`.
