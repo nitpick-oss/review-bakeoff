@@ -1,0 +1,61 @@
+# First run: nitpick and Mira on 10 pull requests
+
+**This run does not separate the two tools.** Read the interval, not the point estimates.
+
+## What was run
+
+- Corpus: Martian's offline set at e616e84 (2 pull requests from each of cal.com, discourse, grafana, keycloak, sentry).
+- Tools: nitpick 3.8.0 (`nitpick review -fresh`) and Mira (from git, `--no-walkthrough`). OpenHands is not in this run:
+  it ran past 25 minutes on one pull request without finishing and was stopped.
+- One model for both tools: `deepseek-flash-latest` through one gateway. The judge is the same model.
+- Judge: Martian's steps 2, 2.5 and 3, run three times over the same candidates.
+- Who made this: the nitpick authors. The judge, the model and the harness are all things the author chose.
+
+## Which pull requests count
+
+| | nitpick | Mira |
+|---|---|---|
+| Finished | 7 of 10 | 10 of 10 |
+| Failed | 3 (see below) | 0 |
+
+The comparison uses the 7 pull requests both tools finished. A tool that did not finish is a failed run and is
+left out; it is not scored as an empty review. The three nitpick failures:
+
+- discourse-graphite 1 and 2: the working tree on this machine was missing a tracked file, so nitpick read a bogus
+  52-line deletion and git then failed reading it. The harness now refuses such a tree (`require_clean`). The cause of
+  the missing file was not found.
+- keycloak 32918: the provider connection failed mid-response (`INTERNAL_ERROR` after 6,923 chunks).
+
+## Numbers (7 pull requests, 27 golden comments)
+
+| | F1 | precision | recall |
+|---|---|---|---|
+| Mira | 46.7 | 71.8 | 34.6 |
+| nitpick | 37.3 | 59.5 | 27.2 |
+
+Mean of three judge passes. Per pass, F1 for Mira / nitpick was 50.0 / 35.9, 45.0 / 40.0 and 45.0 / 35.9, so the judge
+alone moves a tool by about 5 points.
+
+Resampling the 7 pull requests 10,000 times (seed 1), 95% intervals:
+
+- Mira F1: 21.6 to 64.0
+- nitpick F1: 11.4 to 60.2
+- gap (Mira minus nitpick): **-13.4 to +31.8**. Mira was ahead in 77% of resamples.
+
+By pull request, nitpick scored higher on 3, Mira on 3, and one tied. Two pull requests scored 0 for both tools.
+
+## What this does not show
+
+- It does not show that either tool is better. The gap interval includes zero.
+- It has not been replicated: one run per tool, and one judge model.
+- The corpus is public and old; neither tool's training data was checked for it.
+- The judge saw 13 candidate findings from Mira and 12 from nitpick on the 7 shared pull requests. Counts that
+  small say little about precision, and neither tool's output is a severity score.
+- Time: across every pull request each tool finished, Mira's median was 82 s (10 pull requests) and nitpick's was
+  450 s (7), while other sessions were using the same gateway. That is not a clean speed comparison.
+
+## Raw outputs
+
+`results-first-run/`: each tool's comments (`*/benchmark_data.json`), what failed and why (`*/failed.json`),
+Martian's candidates, dedup groups and the three judge passes. Logs are not committed: OpenHands logs echo its key, and
+the others were not checked line by line.

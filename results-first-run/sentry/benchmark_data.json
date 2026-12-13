@@ -1,0 +1,122 @@
+{
+  "https://github.com/getsentry/sentry/pull/67876": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "Null reference if github_authenticated_user state is missing",
+        "severity": "Medium"
+      },
+      {
+        "category": "security",
+        "comment": "OAuth state uses pipeline.signature (static) instead of a per-request random value",
+        "severity": "Medium"
+      },
+      {
+        "category": "bug",
+        "comment": "The code attempts to access integration.metadata[sender][login] without checking for the existence of the sender key. This causes a KeyError for integrations where the sender metadata was not set during creation",
+        "severity": "High"
+      }
+    ],
+    "pr_title": "GitHub OAuth Security Enhancement",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Installation-not-found assertion dropped from test_installation_not_found\nThe first GET's response is overwritten by the second GET, and the original `assert b\"The GitHub installation could not be found.\" in resp.content` was removed. The 404 stub for `/app/installations/{id}` is now never asserted on, so a regression in the installation-not-found path would pass this test.",
+            "line": 388,
+            "path": "tests/sentry/integrations/github/test_integration.py"
+          },
+          {
+            "body": "before_send callbacks lose Event type checking\nReplacing `Event` with `Any` means mypy no longer checks that `before_send` and `before_send_transaction` return an event or None, so a callback returning the wrong type compiles and fails at runtime in the SDK.",
+            "line": 11,
+            "path": "src/sentry/conf/types/sdk_config.py"
+          }
+        ],
+        "seconds": 763.8,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "This branch runs when an `Integration` exists (typically created by the `installation.created` webhook) but is not yet linked to an organization. The comparison reads `integration.metadata[\"sender\"][\"login\"]` directly with no guard. `sender` is not guaranteed to be present in metadata \u2014 `src/sentry/integrations/github/installation.py` explicitly guards with `if \"sender\" not in integration.metadata`. When metadata lacks `sender`, this raises `KeyError` and returns a 500 instead of the intended `error(...)` page. Use `integration.metadata.get(\"sender\", {}).get(\"login\")` so a missing sender falls through to the mismatch/error branch.",
+            "line": 503,
+            "path": "src/sentry/integrations/github/integration.py"
+          }
+        ],
+        "seconds": 73.9,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/getsentry/sentry/pull/67876"
+  },
+  "https://github.com/getsentry/sentry/pull/93824": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "In the SpanFlusher flush loop, metric tags inconsistently use 'shard' (e.g., in spans.buffer.flusher.produce and spans.buffer.segment_size_bytes) and 'shards' (in spans.buffer.flusher.wait_produce) for the same shard identifier value. This prevents correct metric aggregation across flush stages \u2014 dashboards and alerts filtering by tag 'shard' will miss data tagged as 'shards' and vice versa.",
+        "severity": "Medium"
+      },
+      {
+        "category": "test_gap",
+        "comment": "The test_basic function in test_consumer.py uses a monkeypatched time.sleep that returns immediately, but then calls time.sleep(0.1) expecting it to actually wait.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Because flusher processes are created via multiprocessing.get_context('spawn').Process, they are instances of multiprocessing.context.SpawnProcess, which on POSIX is not a subclass of multiprocessing.Process, so this isinstance check will always be false and hung processes won't be killed here.",
+        "severity": "High"
+      },
+      {
+        "category": "test_gap",
+        "comment": "Sleep in test_consumer.py won\u2019t actually wait because time.sleep was monkeypatched above; consider restoring sleep or using a different sync to ensure the flusher has time to process.",
+        "severity": "Medium"
+      },
+      {
+        "category": "concurrency",
+        "comment": "Breaking out of the loop when the deadline has elapsed can skip terminating remaining flusher processes, potentially leaving them running after shutdown; consider ensuring termination is attempted even if the deadline is exceeded.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "Span Buffer Multiprocess Enhancement with Health Monitoring",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Added sleep is a no-op because time.sleep is monkeypatched\nLine 15 replaces time.sleep with a no-op, so this call returns immediately and does not give the flusher thread the intended window to flush after the drift change. The race the line was added to close remains, so the test can still fail intermittently.",
+            "line": 62,
+            "path": "tests/sentry/spans/consumers/process/test_consumer.py"
+          },
+          {
+            "body": "\"WRONG\" hasattr example is safe at runtime\nhasattr(None, \"replace\") returns False, so the snippet labelled WRONG never raises and behaves identically to the isinstance version; the real reason to prefer isinstance is static type narrowing, which the guide never states. An assistant following this rule will rewrite working hasattr checks and has no stated criterion for when hasattr is acceptable.",
+            "line": 451,
+            "path": "CLAUDE.md"
+          },
+          {
+            "body": "wait_produce tags shards under 'shards' while produce uses 'shard'\nThe two flusher timers tag the same shard set under different keys, so a query or dashboard filtering both by shard silently returns only spans.buffer.flusher.produce. Anyone comparing produce and wait_produce per shard has to know the keys differ.",
+            "line": 199,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          }
+        ],
+        "seconds": 865.4,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "`test_basic` sets `monkeypatch.setattr(\"time.sleep\", lambda _: None)` at the top, so this `time.sleep(0.1)` does nothing \u2014 the intended \"give flusher threads time to process after drift change\" delay never happens. The line provides no synchronization and may leave the test relying on GIL switching via `step.join()`. Either use a non-patched sleep (e.g. `time.sleep` captured before patching, or a busy-wait/yield), or remove the misleading call.",
+            "line": 62,
+            "path": "tests/sentry/spans/consumers/process/test_consumer.py"
+          },
+          {
+            "body": "This timer uses `tags={\"shard\": shard_tag}` while the sibling `spans.buffer.flusher.wait_produce` timer at line 199 uses `tags={\"shards\": shard_tag}`. Both pass the same comma-joined list of shards (`shard_tag = \",\".join(...)`), so the key should be consistent across the two metrics \u2014 otherwise the shard tag cannot be joined/aggregated reliably and `shard` is misleading for a value that holds multiple shards.",
+            "line": 185,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          }
+        ],
+        "seconds": 82.2,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/getsentry/sentry/pull/93824"
+  }
+}

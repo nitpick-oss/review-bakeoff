@@ -1,0 +1,188 @@
+{
+  "https://github.com/calcom/cal.com/pull/8087": {
+    "nitpick": [
+      {
+        "text": "Async callback passed to forEach is not awaited, so the calendar and video deletions race the reschedule email send and the function returns true before deletions complete",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Because forEach returns immediately, the surrounding try/catch no longer observes errors from getCalendar or deleteEvent, so rejections become unhandled promise rejections",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "Async callback passed to forEach is not awaited, so rejections from getCalendar, calendar.deleteEvent, or deleteMeeting become unhandled promise rejections instead of being caught by the surrounding try/catch.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Because forEach does not await its async callback, reschedule proceeds without waiting for the old booking's calendar/video event deletion, so a failure can leave a stale event or duplicate booking and there is no retry.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The same async forEach pattern in packages/app-store/vital/lib/reschedule.ts and packages/app-store/wipemycalother/lib/reschedule.ts also prevents the enclosing try/catch from catching errors.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "In the async forEach callback, apiDeletes.push(deletedEvent) occurs only after await getCalendar resolves, so pushes can happen after apiDeletes is consumed at line 652, meaning recurring-booking calendar deletions may silently never be awaited.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/grafana/grafana/pull/103633": {
+    "nitpick": [
+      {
+        "text": "Denial cache key omits identity type, so anonymous and render-service checks with UserUID 0 share denial entries and can cause render-service image rendering to fail for up to 30s; include checkReq.IdentityType in the key",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Denial-cache test sets the permission cache to false, so it passes even without the denial-cache short-circuit; set the cached value to true and grant the fake store the permission so only the denial cache can produce the denial",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "Cached permission denials in `permDenialCache` short-circuit the new DB fallback, so a user who gains a permission after being denied can continue receiving `Allowed: false` for up to 30s because denials are never invalidated.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "`permissionCacheUsage` is recorded as `\"false\"` (miss) even when cached permissions were served from cache but `checkPermission` returned `allowed == false`, understating the cache-hit ratio and skewing the metric.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/grafana/grafana/pull/79265": {
+    "nitpick": [
+      {
+        "text": "appendUniqueScope ignores its scope argument and always checks/appends OfflineAccessScope, so callers requesting other scopes never get them added, breaking OAuth configurations that rely on non-offline scopes",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "tagDeviceUI sets the localCache entry before calling anonStore.CreateOrUpdateDevice; when the device-limit error (ErrDeviceLimitReached) is propagated out of TagDevice, the cache entry is not rolled back, so subsequent requests from the same deviceID hit the cache and bypass the limit check, allowing over-limit devices in",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The device limit check is not atomic: CountDevices is performed and then the INSERT/upsert happens in a separate statement/session with no transaction or lock, so concurrent requests can all observe count < deviceLimit and all insert, exceeding the cap (TOCTOU race in CreateOrUpdateDevice)",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/keycloak/keycloak/pull/33832": {
+    "nitpick": [
+      {
+        "text": "getBouncyCastleProvider returns the default keystore provider (typically SUN) instead of a BouncyCastle provider, so callers needing BC-specific services get the wrong provider",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The new abstract order() method on the public CryptoProvider ServiceLoader SPI breaks existing implementations, causing AbstractMethodError when detectProvider calls order(); a default method returning a constant would preserve binary compatibility",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "getBouncyCastleProvider() returns the provider backing the default KeyStore type (typically SUN) instead of the contractually documented BouncyCastle provider, causing BouncyIntegration.PROVIDER and subsequent algorithm lookups to resolve against the wrong provider",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Two ASN1Encoder.create().write(...) statements create fresh encoders, write to them, and discard the results, making them dead/confusing code with no effect on the returned value",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/getsentry/sentry/pull/67876": {
+    "nitpick": [
+      {
+        "text": "test_installation_not_found no longer asserts the installation-not-found response because the first GET response is overwritten by the second GET and the original assertion was removed, so a regression in that path would pass",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Replacing Event with Any removes mypy type checking for before_send and before_send_transaction return values, allowing callbacks that return the wrong type to compile and fail at runtime",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "Directly accessing integration.metadata[\"sender\"][\"login\"] without checking that \"sender\" exists can raise KeyError and return a 500 instead of the intended error page when metadata lacks sender.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/getsentry/sentry/pull/93824": {
+    "nitpick": [
+      {
+        "text": "The added time.sleep call is a no-op because time.sleep is monkeypatched at line 15, so it does not give the flusher thread the intended window to flush after the drift change and the race remains.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The hasattr(None, \"replace\") example labeled WRONG is safe at runtime and behaves like the isinstance version; the guide also omits the real reason to prefer isinstance (static type narrowing) and gives no criterion for when hasattr is acceptable, leading to unnecessary rewrites of working checks.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "wait_produce tags shards under 'shards' while produce uses 'shard', so filtering both by shard silently misses wait_produce spans and complicates per-shard comparisons.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "test_basic monkeypatches time.sleep to a no-op, so time.sleep(0.1) provides no synchronization and the intended delay after drift change never occurs",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Timer uses tag key \"shard\" while the sibling spans.buffer.flusher.wait_produce timer uses \"shards\" for the same comma-joined shard list, making the tag inconsistent and unreliable for joining/aggregation",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  }
+}

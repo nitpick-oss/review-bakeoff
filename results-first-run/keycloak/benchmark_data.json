@@ -1,0 +1,96 @@
+{
+  "https://github.com/keycloak/keycloak/pull/32918": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "InfinispanIdentityProviderStorageProvider.getForLogin() recursively calls session.identityProviders().getById() instead of idpDelegate.getById(), causing the cache lookup to re-enter the same caching layer.",
+        "severity": "Critical"
+      },
+      {
+        "category": "bug",
+        "comment": "Cleanup reference uses incorrect alias - should be 'idp-alias-' + i instead of 'alias'.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "Add caching support for IdentityProviderStorageProvider.getForLogin operations",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "The cleanup registers a remover for the hardcoded alias `\"alias\"`, which no IDP in this test has \u2014 the created aliases are `\"idp-alias-\" + i` (and `idp-alias-20`). Consequently `testRealm().identityProviders().get(\"alias\")` returns `null` and the cleanup either silently does nothing or throws an NPE when the bound method reference is invoked, and the 21 IDPs created by this test are left behind in the test realm. Since this test asserts absolute counts (`assertEquals(5, ...)`, `assertEquals(10, ...)`, `assertEquals(6, ...)`, `assertEquals(11, ...)`) and shares the realm with the other tests in this class (which also create IDPs), the leaked providers can break those assertions depending on execution order. Note the same mistake already exists at line 303 for `testCacheIDPByOrg`, so this pattern was copied rather than introduced.",
+            "line": 381,
+            "path": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/organization/cache/OrganizationCacheTest.java"
+          },
+          {
+            "body": "`idpDelegate.getByAlias(alias)` is now executed unconditionally on every removal, including the common case where the alias cache key is valid and the cached `CachedIdentityProvider` is used for `registerIDPInvalidation`. Before the change, the delegate lookup only happened on the `isInvalid(cacheKey)` path. Since the login invalidation needs the stored model's login-relevant flags, the extra DB read is understandable, but it can be restricted to the cases where the alias entry is invalid (or where `storedIdp` is needed) to avoid an additional query on every IDP removal.",
+            "line": 100,
+            "path": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/idp/InfinispanIdentityProviderStorageProvider.java"
+          }
+        ],
+        "seconds": 441.5,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/32918"
+  },
+  "https://github.com/keycloak/keycloak/pull/33832": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "Returns wrong provider (default keystore instead of BouncyCastle)",
+        "severity": "High"
+      },
+      {
+        "category": "perf",
+        "comment": "Dead code exists where ASN1Encoder instances are created and written to, but their results are immediately discarded. The actual encoding is performed by new ASN1Encoder instances created in the subsequent return statement, rendering the earlier operations useless.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "When length starts at -1 from indefinite-length encoding, the arithmetic 'length = length - bytes.length' will behave unexpectedly, potentially leading to incorrect processing of encoded data.",
+        "severity": "Medium"
+      },
+      {
+        "category": "speculative",
+        "comment": "Abstract order() method on CryptoProvider may break backward compatibility with existing implementations",
+        "severity": "Low"
+      }
+    ],
+    "pr_title": "Add AuthzClientCryptoProvider for authorization client cryptographic operations",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "getBouncyCastleProvider returns the default keystore provider, not BC\nThe interface documents this method as returning a BouncyCastle provider, but the implementation returns the provider of the default keystore type (typically SUN). A caller that uses the result for BC-specific services gets the wrong provider.",
+            "line": 63,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/AuthzClientCryptoProvider.java"
+          },
+          {
+            "body": "New abstract order() method breaks existing CryptoProvider implementations\nCryptoProvider is a public ServiceLoader SPI, so an implementation compiled against the previous interface throws AbstractMethodError when detectProvider calls order(). A default method returning a constant would preserve binary compatibility.",
+            "line": 44,
+            "path": "common/src/main/java/org/keycloak/common/crypto/CryptoProvider.java"
+          }
+        ],
+        "seconds": 114.4,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "`getBouncyCastleProvider()` is contractually documented to return the BouncyCastle (FIPS or non-FIPS) provider, but this implementation returns the provider backing the default `KeyStore` type (typically `SUN`). That return value is consumed by `BouncyIntegration.loadProvider()`, which assigns the provider's name to the static `BouncyIntegration.PROVIDER` and later uses it for `Signature.getInstance(alg, BouncyIntegration.PROVIDER)` and other algorithm lookups. Selecting a keystore provider here means those lookups can resolve against the wrong provider. If no BouncyCastle is intended in this lightweight provider, returning `null` is the safe choice \u2014 `BouncyIntegration` already falls back to `Security.getProviders()[0]` when it receives `null`.",
+            "line": 63,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/AuthzClientCryptoProvider.java"
+          },
+          {
+            "body": "These two `ASN1Encoder.create().write(...)` statements create fresh encoders, write to them, and discard the results \u2014 they have no effect on the returned value (the return statement below builds the sequence with its own new encoders). This is dead/confusing code that suggests a mistake; remove it.",
+            "line": 114,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/AuthzClientCryptoProvider.java"
+          }
+        ],
+        "seconds": 92.1,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/33832"
+  }
+}

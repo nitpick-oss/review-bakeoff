@@ -1,0 +1,3 @@
+[
+  "keycloak__keycloak__32918 nitpick: nitpick exited 2: ava]\" error=\"nitpick/deepseek-flash-latest: nitpick/deepseek-flash-latest: stream error after 6923 chunks (0 bytes): openai: stream error: stream ID 31; INTERNAL_ERROR; received from peer\" elapsed=51m12s\ntime=2026-12-12T20:38:17.309-08:00 level=WARN msg=\"could not report to the insights server\" error=\"no repository name: pass -insights-repo\"\nerror: all 1 review batches failed; see log for details\n"
+]

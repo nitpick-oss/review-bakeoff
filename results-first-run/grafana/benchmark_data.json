@@ -1,0 +1,122 @@
+{
+  "https://github.com/grafana/grafana/pull/103633": {
+    "golden_comments": [
+      {
+        "category": "security",
+        "comment": "The Check operation exhibits asymmetric cache trust logic: cached permission grants are trusted and returned immediately, but cached denials from the same permission cache are ignored, leading to a fresh database lookup. This allows stale cached grants to provide access to revoked resources, posing a security risk. ",
+        "severity": "High"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "The test comment says the cached permissions 'allow access', but the map stores false for dashboards:uid:dash1, so checkPermission will still treat this scope as not allowed.",
+        "severity": "Low"
+      },
+      {
+        "category": "data",
+        "comment": "The cache key construction in `userPermDenialCacheKey` uses simple string concatenation with underscores, which can lead to ambiguous keys and collision risks when any component contains underscores or is empty. This could result in incorrect denial cache hits, affecting user permissions.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "AuthZService: improve authz caching",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Denial cache key omits identity type, so anonymous and render service share entries\n`checkReq.UserUID` is `0` for both `anonymous:0` and `render:0`, so a denial cached for an anonymous check is returned for a render-service check of the same resource. Render service is granted read on all dashboards, so a prior anonymous denial makes image rendering fail for that dashboard for up to 30s. Include `checkReq.IdentityType` in the key.",
+            "line": 116,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "Denial-cache test sets the perm cache to false, so it passes without the short-circuit\nThe perm cache is populated with `false` for `dashboards:uid:dash1`, so `checkPermission` denies on the cached path and the empty fake store also denies on the DB fallback; the test passes whether or not the denial-cache short-circuit exists. Set the cached value to `true` and give the fake store the permission so only the denial cache can produce the denial.",
+            "line": 982,
+            "path": "pkg/services/authz/rbac/service_test.go"
+          }
+        ],
+        "seconds": 502.8,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "The new flow checks `permDenialCache` first and returns `Allowed: false` immediately if the key is present, *before* the positive-permission DB fallback added in this PR (lines 123-136 / 139). The stated intent of the fallback is to refresh stale results against the DB when the cached permissions are outdated (see the new \"Fallback to the database on outdated cache\" test). But a denial is written to `permDenialCache` at line 154 with `shortCacheTTL` (30s) and is never invalidated, and there is no cache-delete on permission change anywhere in this package. So a user who is denied and then *gains* the permission will keep getting `Allowed: false` for up to 30s, and this path short-circuits the DB fallback that would otherwise pick up the grant \u2014 reintroducing exactly the stale-cache behavior the PR is trying to fix, just for the negative case. Consider not caching denials here, or re-validating a cached denial against the DB before returning it.",
+            "line": 117,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "This line runs both when the perm cache was missed (`err != nil` from `getCachedIdentityPermissions`) *and* when the cache was hit but `checkPermission` returned `allowed == false` (the `err == nil` branch falls through without returning). In the second case the cached permissions were actually served from cache, yet `permissionCacheUsage` is recorded with `\"false\"` (miss), understating the cache-hit ratio and skewing that metric. If the metric is meant to reflect cache lookups, only record `\"false\"` on a genuine miss; if it is meant to reflect whether the cache satisfied the check, consider distinguishing the two cases (e.g. a separate label) so the hit/miss signal stays meaningful.",
+            "line": 137,
+            "path": "pkg/services/authz/rbac/service.go"
+          }
+        ],
+        "seconds": 80.0,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/grafana/grafana/pull/103633"
+  },
+  "https://github.com/grafana/grafana/pull/79265": {
+    "golden_comments": [
+      {
+        "category": "concurrency",
+        "comment": "Race condition: Multiple concurrent requests could pass the device count check simultaneously and create devices beyond the limit. Consider using a database transaction or lock.",
+        "severity": "High"
+      },
+      {
+        "category": "bug",
+        "comment": "Anonymous authentication now fails entirely if anonDeviceService.TagDevice returns ErrDeviceLimitReached. Previously, device tagging was asynchronous and non-blocking. This change prevents anonymous users from authenticating when the device limit is reached.",
+        "severity": "Medium"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "The updateDevice function returns ErrDeviceLimitReached when rowsAffected == 0, but zero affected rows means the device doesn't exist or falls outside the time window, not that a limit was reached.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Time window calculation inconsistency: Using device.UpdatedAt.UTC().Add(-anonymousDeviceExpiration) as the lower bound but device.UpdatedAt as the current time may not match the intended logic. Consider using time.Now().UTC() consistently.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "The `tagDeviceUI` function populates the local cache with the device ID before the `CreateOrUpdateDevice` call. If `ErrDeviceLimitReached` is returned, the cache entry remains set, allowing subsequent requests to bypass the device limit until the cache expires after 29 minutes.",
+        "severity": "High"
+      }
+    ],
+    "pr_title": "Anonymous: Add configurable device limit",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "appendUniqueScope ignores its scope argument\nThe function always checks and appends OfflineAccessScope, so callers requesting any other scope never get it added. That breaks OAuth configurations that rely on non-offline scopes.",
+            "line": 537,
+            "path": "pkg/login/social/social.go"
+          }
+        ],
+        "seconds": 449.6,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "`tagDeviceUI` populates `a.localCache.SetDefault(key, struct{}{})` *before* calling `a.anonStore.CreateOrUpdateDevice`. With this PR, a device-limit failure (`ErrDeviceLimitReached`) is now propagated out of `TagDevice` (this new `return err`) up to `client.go`'s `Authenticate`, which returns it. But the cache entry is not rolled back, so on the very next request from the same `deviceID` the `tagDeviceUI` cache check hits and returns `nil` without ever re-checking the limit \u2014 the over-limit device is allowed in on its second request (and browsers fire many parallel requests per page load). This effectively defeats the new device limit.",
+            "line": 147,
+            "path": "pkg/services/anonymous/anonimpl/impl.go"
+          },
+          {
+            "body": "The device limit is enforced by first counting rows (`CountDevices`) and then, only if `count < s.deviceLimit`, falling through to an INSERT/upsert in a *separate* statement/session. There is no transaction or lock spanning the two operations, so N concurrent requests all observe `count < limit`, all pass the check, and all insert new devices. This defeats the purpose of the limit (bounding the `anon_device` table / growth of anonymous device state) \u2014 a burst of parallel requests with fresh device ids blows straight past `deviceLimit`. To enforce the cap reliably, do the count+insert atomically (single transaction with appropriate isolation / row lock, or a conditional INSERT ... SELECT that only inserts while `(SELECT COUNT(*) ...) < limit`), or use a DB-level constraint.",
+            "line": 110,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          },
+          {
+            "body": "`CreateOrUpdateDevice` does a `CountDevices` check and then a separate INSERT when `count < s.deviceLimit`. Two concurrent requests for otherwise-new devices can both observe `count < limit` and both insert, exceeding `deviceLimit` by the number of concurrent requests (TOCTOU). If the cap is meant to be enforced, make the check-and-insert atomic (e.g. upsert then re-count, a unique active-device constraint, or a transaction with locking).",
+            "line": 115,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          }
+        ],
+        "seconds": 91.1,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/grafana/grafana/pull/79265"
+  }
+}

@@ -2,8 +2,8 @@
 
 A bakeoff of open-source AI pull request reviewers, run on a public corpus so anyone can rerun it.
 
-**There are no results here yet.** This repository is the harness. Numbers are added only by a run that
-follows the protocol below, with the raw outputs committed beside them.
+**One small run is in [RESULTS.md](RESULTS.md), and it does not separate the tools.** Numbers are added only by
+a run that follows the protocol below, with the raw outputs committed beside them.
 
 ## Tools
 

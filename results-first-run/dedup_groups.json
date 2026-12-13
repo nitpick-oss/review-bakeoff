@@ -1,0 +1,99 @@
+{
+  "https://github.com/calcom/cal.com/pull/8087": {
+    "nitpick": [
+      [
+        0,
+        1
+      ]
+    ],
+    "mira": [
+      [
+        0,
+        1
+      ],
+      [
+        2
+      ],
+      [
+        3
+      ]
+    ]
+  },
+  "https://github.com/grafana/grafana/pull/103633": {
+    "nitpick": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ],
+    "mira": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ]
+  },
+  "https://github.com/grafana/grafana/pull/79265": {
+    "mira": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ]
+  },
+  "https://github.com/keycloak/keycloak/pull/33832": {
+    "nitpick": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ],
+    "mira": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ]
+  },
+  "https://github.com/getsentry/sentry/pull/67876": {
+    "nitpick": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ]
+  },
+  "https://github.com/getsentry/sentry/pull/93824": {
+    "nitpick": [
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        2
+      ]
+    ],
+    "mira": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ]
+  }
+}
