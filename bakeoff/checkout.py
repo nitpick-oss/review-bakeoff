@@ -29,4 +29,16 @@ def prepare(pr: PullRequest, root: Path) -> tuple[Path, str, str]:
         _run(["git", "clone", "--filter=blob:none", "--no-checkout", f"https://github.com/{pr.owner}/{pr.repo}.git", str(dest)])
     _run(["git", "fetch", "origin", base, f"pull/{pr.number}/head"], dest)
     _run(["git", "checkout", "--force", "--detach", head], dest)
+    require_clean(dest)
     return dest, base, head
+
+
+def require_clean(repo: Path) -> None:
+    """Refuse a working tree whose tracked files are not the commit that was checked out.
+
+    A tool that diffs the working tree reads a missing file as a deletion, and the review is then of a
+    change that is not the pull request. That is a wrong measurement, so it is a failed run with the files named.
+    """
+    dirty = [line for line in _run(["git", "status", "--porcelain", "--untracked-files=no"], repo).splitlines() if line]
+    if dirty:
+        raise RuntimeError(f"the checkout is not the commit: {len(dirty)} tracked files differ, first {dirty[0]!r}")
