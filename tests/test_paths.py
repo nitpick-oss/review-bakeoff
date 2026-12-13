@@ -65,3 +65,44 @@ def test_a_run_whose_output_cannot_be_read_keeps_what_the_tool_printed(tmp_path,
         assert "rambled" in e.log
     else:
         raise AssertionError("output with no findings block is a failed run")
+
+
+def _fake(monkeypatch, code, out):
+    monkeypatch.setattr(
+        drivers.subprocess,
+        "run",
+        lambda command, **kw: subprocess.CompletedProcess(command, code, stdout=out, stderr=""),
+    )
+
+
+def test_mira_exiting_1_with_a_report_is_a_finished_review_because_that_is_its_blocker_gate(tmp_path, monkeypatch):
+    _fake(monkeypatch, 1, '{"comments": [{"path": "a.rb", "line": 3, "body": "crash"}]}')
+    run = drivers.run_tool("mira", tmp_path, "a", "b", {})
+    assert [f.path for f in run.findings] == ["a.rb"]
+
+
+def test_mira_exiting_1_with_no_report_is_still_a_failed_run_and_not_an_empty_review(tmp_path, monkeypatch):
+    _fake(monkeypatch, 1, "Traceback: boom")
+    try:
+        drivers.run_tool("mira", tmp_path, "a", "b", {})
+    except drivers.RunFailed:
+        return
+    raise AssertionError("an exit 1 with nothing to read must not be scored as clean")
+
+
+def test_only_mira_is_forgiven_an_exit_1(tmp_path, monkeypatch):
+    _fake(monkeypatch, 1, '{"complete": true, "findings": []}')
+    try:
+        drivers.run_tool("nitpick", tmp_path, "a", "b", {})
+    except drivers.RunFailed:
+        return
+    raise AssertionError("nitpick exiting 1 is a failure")
+
+
+def test_mira_exiting_with_any_other_code_is_a_failed_run_even_if_it_printed_a_report(tmp_path, monkeypatch):
+    _fake(monkeypatch, 2, '{"comments": []}')
+    try:
+        drivers.run_tool("mira", tmp_path, "a", "b", {})
+    except drivers.RunFailed:
+        return
+    raise AssertionError("only the blocker gate's exit 1 is a finished review")

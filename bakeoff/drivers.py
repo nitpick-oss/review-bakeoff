@@ -152,7 +152,10 @@ def run_tool(
     except FileNotFoundError as e:
         raise RunFailed(f"{tool} is not installed: {e}") from e
     log = scrub(proc.stdout + "\n--- stderr ---\n" + proc.stderr, env)
-    if proc.returncode != 0:
+    # Mira exits 1 when a finding is a BLOCKER (mira/cli.py), as a CI gate. That is a finished review: it is
+    # accepted only because its report still has to parse, so an exit 1 with no report stays a failed run.
+    finished_with_findings = tool == "mira" and proc.returncode == 1
+    if proc.returncode != 0 and not finished_with_findings:
         raise RunFailed(f"{tool} exited {proc.returncode}: {log[-400:]}", log)
     try:
         findings = parse(proc.stdout)

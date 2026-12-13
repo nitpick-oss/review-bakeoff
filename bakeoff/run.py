@@ -22,9 +22,22 @@ from .scrub import leaks, scrub
 
 
 def plan(
-    prs: list[corpus.PullRequest], tools: list[str], limit: int | None
+    prs: list[corpus.PullRequest], tools: list[str], limit: int | None, per_repo: int | None = None, repo: str | None = None
 ) -> list[tuple[corpus.PullRequest, str]]:
-    """The (pull request, tool) pairs a run will make, in a fixed order."""
+    """The (pull request, tool) pairs a run will make, in a fixed order.
+
+    `per_repo` takes the first N of each repository, so a small sample is not all one codebase.
+    """
+    if repo:
+        prs = [pr for pr in prs if pr.repo == repo]
+    if per_repo:
+        taken: dict[str, int] = {}
+        picked = []
+        for pr in prs:
+            if taken.get(pr.repo, 0) < per_repo:
+                taken[pr.repo] = taken.get(pr.repo, 0) + 1
+                picked.append(pr)
+        prs = picked
     chosen = prs[:limit] if limit else prs
     return [(pr, tool) for pr in chosen for tool in tools]
 
@@ -36,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--max-usd", type=float, required=True, help="the most this run may cost, in dollars; required"
     )
+    ap.add_argument("--repo", help="only this repository, so runs for different ones can go side by side")
+    ap.add_argument("--per-repo", type=int, help="the first N pull requests of each repository")
     ap.add_argument("--base-url", help="an OpenAI-compatible endpoint every tool is pointed at")
     ap.add_argument("--model", help="the one model every tool uses; required with --base-url")
     ap.add_argument("--key-env", help="the environment variable that holds the key for --base-url")
@@ -56,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         # See bakeoff/shim.py: the one field this tool always sends that a capped gateway refuses.
         _relay, url = shim.serve(a.base_url)
         relayed = Endpoint(url, a.model)
-    pairs = plan(corpus.load(a.golden), a.tool, a.limit)
+    pairs = plan(corpus.load(a.golden), a.tool, a.limit, a.per_repo, a.repo)
     worst = len(pairs) * a.est_usd_per_review
     if worst > a.max_usd:
         print(

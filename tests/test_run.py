@@ -76,3 +76,17 @@ def test_results_that_still_hold_a_key_make_the_run_fail_so_they_are_not_committ
     monkeypatch.setattr(run, "scrub", lambda text, env=None: text)
     code, _ = _go(tmp_path)
     assert code == 3
+
+
+def test_a_per_repo_sample_takes_the_first_of_each_repository_and_not_the_first_of_the_corpus():
+    corpus_ = [
+        run.corpus.PullRequest(f"u{i}", "o", repo, i, "t", ()) for i, repo in enumerate(["a", "a", "a", "b", "b", "c"])
+    ]
+    got = [(pr.repo, pr.number) for pr, _ in run.plan(corpus_, ["t"], None, per_repo=1)]
+    assert got == [("a", 0), ("b", 3), ("c", 5)]
+
+
+def test_a_repo_filter_keeps_only_that_repository_before_the_per_repo_sample_is_taken():
+    corpus_ = [run.corpus.PullRequest(f"u{i}", "o", repo, i, "t", ()) for i, repo in enumerate(["a", "b", "b", "b"])]
+    got = [pr.number for pr, _ in run.plan(corpus_, ["t"], None, per_repo=2, repo="b")]
+    assert got == [1, 2]
