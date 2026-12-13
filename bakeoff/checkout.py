@@ -10,7 +10,10 @@ from .corpus import PullRequest
 
 
 def _run(args: list[str], cwd: Path | None = None) -> str:
-    out = subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=False, timeout=900)
+    try:
+        out = subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=False, timeout=900)
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"{' '.join(args[:3])} did not finish in {e.timeout:.0f}s") from e
     if out.returncode != 0:
         raise RuntimeError(f"{' '.join(args[:3])} failed: {out.stderr.strip()[-300:]}")
     return out.stdout

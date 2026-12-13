@@ -57,3 +57,14 @@ def test_prepare_refuses_a_checkout_that_is_not_the_commit_and_never_hands_it_to
     pr = PullRequest("u", "o", "r", 1, "t", ())
     with pytest.raises(RuntimeError, match="not the commit"):
         checkout.prepare(pr, tmp_path)
+
+
+def test_a_git_command_that_times_out_is_a_failed_pull_request_and_does_not_end_the_run(monkeypatch):
+    from bakeoff import checkout
+
+    def slow(*a, **kw):
+        raise subprocess.TimeoutExpired(a[0], 900)
+
+    monkeypatch.setattr(checkout.subprocess, "run", slow)
+    with pytest.raises(RuntimeError, match="did not finish in 900s"):
+        checkout._run(["git", "fetch", "origin"])

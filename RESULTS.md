@@ -1,8 +1,8 @@
 # First run: nitpick's fast review and Mira on 10 pull requests
 
 **This is the wrong comparison for nitpick.** It ran `nitpick review`, the fast path, which was never meant to
-compete with Mira. The command built to compete is `nitpick deep-review`, and it is not in this run. A run with it
-is the next one. Nothing below says anything about `deep-review`.
+compete with Mira. The command built to compete is `nitpick deep-review`, and it is not in this run. The run with it is the
+second section below. Everything in the first section says nothing about `deep-review`.
 
 **This run does not separate the two tools.** Read the interval, not the point estimates.
 
@@ -63,3 +63,43 @@ By pull request, nitpick scored higher on 3, Mira on 3, and one tied. Two pull r
 `results-first-run/`: each tool's comments (`*/benchmark_data.json`), what failed and why (`*/failed.json`),
 Martian's candidates, dedup groups and the three judge passes. Logs are not committed: OpenHands logs echo its key, and
 the others were not checked line by line.
+
+# Second run: nitpick deep-review and Mira on the same pull requests
+
+`nitpick deep-review` (full agent turns, whole-repository reads, Mira's prompts as its default) and Mira, run in one
+invocation on the same 10 pull requests, one model, one gateway, judged by Martian's pipeline three times with the same
+model. Same limits as the first run: the author chose the model, the judge and the harness, and it has not been
+replicated.
+
+**It does not separate them, and it does not show deep-review beating Mira.**
+
+| 9 shared pull requests, 33 golden comments | F1 | precision | recall | candidates |
+|---|---|---|---|---|
+| Mira | 42.1 | 50.0 | 36.4 | 24 |
+| nitpick deep-review | 38.7 | 35.0 | 43.4 | 41 |
+
+- Gap (Mira minus deep-review), resampling pull requests 10,000 times (seed 1): **-11.4 to +17.5**, Mira ahead in 66%.
+  Intervals: Mira 28.1 to 53.6, deep-review 25.6 to 55.0.
+- Judge passes: deep-review 35.1, 40.5, 40.5. Mira scored 42.1 in all three, so the judge moved one tool and not the other.
+- Shape: deep-review found more of the golden comments (recall +7 points) and posted more candidates (41 against 24, about
+  4.6 against 2.7 a pull request), so its precision is 15 points lower. That is the same shape as in November, at lower levels.
+- Finished: both tools finished 9 of 10. Mira printed no JSON on keycloak 32918, so that pull request is left out for both.
+- Time: deep-review's median was 280 s a pull request and Mira's 96 s, while other sessions shared the gateway.
+
+## Against the November numbers (`nitpick/docs/findings.md`)
+
+November: deep-review with Mira's prompts F1 0.555, Mira 0.512, over 25 pull requests, a Sonnet judge, a different
+model snapshot, interval -0.034 to +0.147. That was level, not ahead. Here both tools score lower (Mira 0.421 against
+0.512, deep-review 0.387 against 0.555), and the order has flipped inside the noise. The nitpick docs measure
+0.06 F1 between two runs of one pipeline. This run cannot say whether anything regressed. What differs from November
+is the judge model, the model snapshot (`deepseek-flash-latest` through a gateway, streamed), 9 pull requests instead of
+25, and one run instead of three. Re-judging November's outputs with this judge, or this run's with Sonnet, would separate
+those; neither was done.
+
+## Harness notes
+
+- discourse-graphite: a tracked file, `config/initializers/logster.rb`, is deleted from any checkout under this machine's
+  `~/Code` path within seconds, and is stable under `/tmp`. The cause was not found. That run used `--work /tmp/...`.
+- A `git fetch` on keycloak timed out after 900 s and killed the runner; it is now a failed pull request. Keycloak was rerun.
+
+Raw outputs: `results-deep-run/`.

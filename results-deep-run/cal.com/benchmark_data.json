@@ -1,0 +1,136 @@
+{
+  "https://github.com/calcom/cal.com/pull/10600": {
+    "golden_comments": [
+      {
+        "category": "style",
+        "comment": "The exported function TwoFactor handles backup codes and is in BackupCode.tsx. Inconsistent naming.",
+        "severity": "Low"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "Error message mentions 'backup code login' but this is a disable endpoint, not login",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Backup code validation is case-sensitive due to the use of indexOf(). This causes validation to fail if a user enters uppercase hex characters, as backup codes should be case-insensitive for a better user experience.",
+        "severity": "Medium"
+      },
+      {
+        "category": "concurrency",
+        "comment": "Because backupCodes are decrypted and mutated in memory before being written back, two concurrent login requests using the same backupCode could both pass this check and update, so a single backup code may effectively be accepted more than once if used concurrently, weakening the intended one-time-use semantics.",
+        "severity": "High"
+      },
+      {
+        "category": "perf",
+        "comment": "Object URL for backup codes is not revoked on component unmount, leading to a potential memory leak. This can cause increased memory usage over time, especially if the component is mounted and unmounted frequently.",
+        "severity": "Low"
+      }
+    ],
+    "pr_title": "feat: 2fa backup codes",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "`twoFactorLostAccess` is not reset when the modal is dismissed\nThe flag is only cleared on a successful disable or by toggling the button. Closing the dialog via the X or Escape calls `onOpenChange`, which closes the modal without resetting it, so reopening the disable dialog shows the backup code form instead of the TOTP input.",
+            "line": 38,
+            "path": "apps/web/components/settings/DisableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Dismissing the dialog at the backup codes step skips onEnable and leaves stale state\n`handleEnable` now sets `step` to `DisplayBackupCodes` instead of calling `onEnable()`, and `onEnable()` only runs from the \"close\" button. Closing via the X or Escape calls `onOpenChange`, which closes the modal without calling `onEnable()` or `resetState()`, so `utils.viewer.me.invalidate()` never runs and the 2FA switch stays unchecked; reopening the modal also re-renders the previous backup codes because `step` is still `DisplayBackupCodes`.",
+            "line": 135,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Backup code login is reachable without password verification\nThe password check at line 121 is gated on `!credentials.totpCode`, so a request that sends any non-empty `totpCode` together with a `backupCode` skips `verifyPassword` entirely and lands in the new backup-code branch. An attacker holding a leaked backup code (printed sheet, screenshot) can authenticate with no knowledge of the account password, because the totpCode is never validated in this branch. The legitimate UI clears totpCode in backup mode, so only a crafted POST to /api/auth/callback/credentials exercises this.",
+            "line": 131,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          },
+          {
+            "body": "Backup code consumption is a read-then-write race allowing reuse\nThe code is read from the decrypted array, then the whole array is re-encrypted and written back with no conditional update or lock. Two concurrent logins with the same backup code both pass `indexOf` and both write, so a code documented as single-use can be redeemed more than once.",
+            "line": 148,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          }
+        ],
+        "seconds": 396.9,
+        "tool": "nitpick-deep"
+      },
+      {
+        "review_comments": [],
+        "seconds": 182.1,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/calcom/cal.com/pull/10600"
+  },
+  "https://github.com/calcom/cal.com/pull/8087": {
+    "golden_comments": [
+      {
+        "category": "speculative",
+        "comment": "Consider adding try-catch around the await to handle import failures gracefully",
+        "severity": "Low"
+      },
+      {
+        "category": "concurrency",
+        "comment": "The code uses forEach with async callbacks, which causes asynchronous operations (e.g., calendar/video event deletions, payment refunds) to run concurrently without being awaited. This 'fire-and-forget' behavior leads to unhandled promise rejections, race conditions, and incomplete cleanup, as surrounding try-catch blocks cannot properly handle errors from these unawaited promises. Replace forEach with for...of loops or Promise.all() with map() to ensure proper sequential execution and error handling.",
+        "severity": "Critical"
+      }
+    ],
+    "pr_title": "Async import of the appStore packages",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Async forEach makes the surrounding try/catch dead and drops deletions\n`forEach` does not await its callback, so the `try/catch` at line 135 can no longer observe rejections from `getCalendar` or `deleteEvent`; they become unhandled promise rejections. `Reschedule` also returns `true` before any calendar event is deleted, so a failed deletion is silently lost.",
+            "line": 125,
+            "path": "packages/app-store/vital/lib/reschedule.ts"
+          },
+          {
+            "body": "await inside async forEach callback escapes the surrounding try/catch\n`forEach` discards the promise returned by the async callback, so the `try/catch` on lines 135-139 never sees failures from `await getCalendar(...)` or `deleteEvent`, and `Reschedule` returns before the cancellations finish. The identical change is in packages/app-store/vital/lib/reschedule.ts line 125, so both reschedule flows now silently drop calendar cancellation errors.",
+            "line": 125,
+            "path": "packages/app-store/wipemycalother/lib/reschedule.ts"
+          },
+          {
+            "body": "requestReschedule no longer awaits calendar event deletion\nThe callback is now async and `forEach` discards the returned promise, so `deleteEvent` is not awaited before `sendRequestRescheduleEmail` and the mutation response. A rejection from `getCalendar` or `deleteEvent` is unhandled, and the old event can remain on the user's calendar after the reschedule request succeeds.",
+            "line": 553,
+            "path": "packages/trpc/server/routers/viewer/bookings.tsx"
+          },
+          {
+            "body": "getCalendar promise created and dropped for non-calendar apps\ngetCalendar is now async, so it always starts a dynamic import and can reject (for example when the CalendarService constructor throws), but the result is only awaited further down in getConnectedCalendars. When `app.variant !== \"calendar\"` the created promise is discarded, turning such a failure into an unhandled rejection instead of a handled error.",
+            "line": 31,
+            "path": "packages/core/CalendarManager.ts"
+          }
+        ],
+        "seconds": 279.9,
+        "tool": "nitpick-deep"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "The callback was changed from a sync function to an `async` one so it can `await getCalendar(...)`. But `Array.prototype.forEach` does **not** await its callback and does **not** propagate rejections \u2014 the surrounding `try { ... } catch (error)` at line 135 only covers the synchronous call to `forEach`, which now returns immediately. If `getCalendar` (which now awaits a dynamic `import()`) or `deleteEvent` rejects, the rejection becomes an **unhandled promise rejection** and is silently dropped instead of being logged by the catch block that was clearly written to handle it.\n\nUse a `for...of` loop with `await`, or `await Promise.all(bookingRefsFiltered.map(async (bookingRef) => { ... }))`, so the work is awaited and errors stay inside the `try`.",
+            "line": 125,
+            "path": "packages/app-store/vital/lib/reschedule.ts"
+          },
+          {
+            "body": "Same regression as the parallel change: the callback was made `async` so it can `await getCalendar(...)`, but `forEach` does not await its callback and does not propagate rejections. The `try { ... } catch (error)` block around this `forEach` will no longer catch errors from `getCalendar` (now async, backed by a dynamic `import()`) or `deleteEvent`; those become unhandled promise rejections that are silently lost instead of being logged.\n\nUse a `for...of` loop with `await`, or `await Promise.all(bookingRefsFiltered.map(async (bookingRef) => { ... }))`.",
+            "line": 125,
+            "path": "packages/app-store/wipemycalother/lib/reschedule.ts"
+          },
+          {
+            "body": "The callback was changed to `async` so it can `await getCalendar(...)`, but `forEach` neither awaits the callback nor propagates its rejections. The returned `calendar?.deleteEvent(...)` / `deleteMeeting(...)` promises are discarded, and now that `getCalendar` awaits a dynamic `import()`, the deletion may still be in flight \u2014 or reject as an unhandled promise rejection \u2014 after the surrounding reschedule logic (e.g. `sendRequestRescheduleEmail`, building the new event) has already continued. Previously `getCalendar` was synchronous, so this was at least initiated eagerly and deterministically.\n\nCollect the promises and `await Promise.all(bookingRefsFiltered.map(async (bookingRef) => { ... }))`, or use a `for...of` loop, so the deletions complete before proceeding and their errors surface.",
+            "line": 553,
+            "path": "packages/trpc/server/routers/viewer/bookings.tsx"
+          },
+          {
+            "body": "Now that `getCalendar` returns a `Promise`, this callback was made `async`, but `Array.prototype.forEach` discards the returned promises. Two consequences:\n\n1. The `deleteEvent` / `deleteMeeting` calls fired here are no longer awaited before the code at line 569+ (`sendRequestRescheduleEmail`, etc.) runs, so the old booking's calendar/video event can be deleted *after* the reschedule email is sent \u2014 or not deleted at all if the request finishes first. The rescheduled event can be left dangling on the external calendar, which is exactly what this block exists to prevent.\n2. Any rejection from `getCalendar(...)` (the app module import is now a dynamic `import()`, so it can reject) or from `deleteEvent` becomes an unhandled promise rejection instead of a handled error.\n\nUse a `for...of` loop (or `Promise.all(bookingRefsFiltered.map(async ...))`) so the deletions are awaited, matching the pattern already adopted in `handleCancelBooking` (lines ~481-486).",
+            "line": 553,
+            "path": "packages/trpc/server/routers/viewer/bookings.tsx"
+          }
+        ],
+        "seconds": 70.1,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/calcom/cal.com/pull/8087"
+  }
+}

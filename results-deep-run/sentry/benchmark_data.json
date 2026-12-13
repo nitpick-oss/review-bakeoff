@@ -1,0 +1,142 @@
+{
+  "https://github.com/getsentry/sentry/pull/67876": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "Null reference if github_authenticated_user state is missing",
+        "severity": "Medium"
+      },
+      {
+        "category": "security",
+        "comment": "OAuth state uses pipeline.signature (static) instead of a per-request random value",
+        "severity": "Medium"
+      },
+      {
+        "category": "bug",
+        "comment": "The code attempts to access integration.metadata[sender][login] without checking for the existence of the sender key. This causes a KeyError for integrations where the sender metadata was not set during creation",
+        "severity": "High"
+      }
+    ],
+    "pr_title": "GitHub OAuth Security Enhancement",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "KeyError when integration metadata has no sender\n`build_integration` only sets `metadata[\"sender\"]` when the state carries it, and the pipeline never binds a `sender` key, so integrations created through the Sentry install flow have no `sender` in metadata. Reaching this branch (Integration exists, no OrganizationIntegration, e.g. after the org integration was removed) raises `KeyError` and returns a 500 instead of the error page. `src/sentry/integrations/github/installation.py` already guards with `if \"sender\" not in integration.metadata`, confirming the key is optional.",
+            "line": 503,
+            "path": "src/sentry/integrations/github/integration.py"
+          },
+          {
+            "body": "Do not catch blind exception: `Exception`\nReported by ruff(BLE001).",
+            "line": 428,
+            "path": "src/sentry/integrations/github/integration.py"
+          },
+          {
+            "body": "Installer verification skipped when the Integration row does not exist yet\nThe new authenticated-user check only runs when an Integration row already exists; when it does not, the supplied installation_id goes straight to build_integration, which fetches installation info with the app JWT and succeeds for any installation of the app. A user with admin on any Sentry org can therefore attach an installation_id they do not own and gain read access to that installation's private repositories, provided the installation webhook has not yet created the Integration row.",
+            "line": 481,
+            "path": "src/sentry/integrations/github/integration.py"
+          },
+          {
+            "body": "Use `datetime.UTC` alias\nReported by ruff(UP017).",
+            "line": 167,
+            "path": "src/sentry/replays/usecases/ingest/__init__.py"
+          },
+          {
+            "body": "test_installation_not_found no longer exercises the 404 path\nThe second request uses state `ddd023d87a913d5226e2a882c4c4cc05`, which does not match the pipeline signature, so `OAuthLoginView` returns the error page before `build_integration` ever calls the stubbed 404 installation endpoint. The assertion on `Invalid installation request.` therefore passes for the state-mismatch branch, leaving the `IntegrationError(\"The GitHub installation could not be found.\")` path untested.",
+            "line": 388,
+            "path": "tests/sentry/integrations/github/test_integration.py"
+          }
+        ],
+        "seconds": 184.2,
+        "tool": "nitpick-deep"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "The authorize redirect includes a `redirect_uri` parameter (`?client_id=...&state=...&redirect_uri=...`), but the token exchange `data` does not. Per the OAuth 2.0 spec, if `redirect_uri` was included in the authorization request it must be included identically in the token exchange. `OAuth2CallbackView.exchange_token` (which this block says it mirrors) passes `redirect_uri` into `get_token_params`; omitting it here is an inconsistency that can cause GitHub to reject the exchange (`redirect_uri_mismatch`). Add the same `absolute_uri(reverse(\"sentry-extension-setup\", kwargs={\"provider_id\": \"github\"}))` used in the authorize step.",
+            "line": 418,
+            "path": "src/sentry/integrations/github/integration.py"
+          }
+        ],
+        "seconds": 83.8,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/getsentry/sentry/pull/67876"
+  },
+  "https://github.com/getsentry/sentry/pull/93824": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "In the SpanFlusher flush loop, metric tags inconsistently use 'shard' (e.g., in spans.buffer.flusher.produce and spans.buffer.segment_size_bytes) and 'shards' (in spans.buffer.flusher.wait_produce) for the same shard identifier value. This prevents correct metric aggregation across flush stages \u2014 dashboards and alerts filtering by tag 'shard' will miss data tagged as 'shards' and vice versa.",
+        "severity": "Medium"
+      },
+      {
+        "category": "test_gap",
+        "comment": "The test_basic function in test_consumer.py uses a monkeypatched time.sleep that returns immediately, but then calls time.sleep(0.1) expecting it to actually wait.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Because flusher processes are created via multiprocessing.get_context('spawn').Process, they are instances of multiprocessing.context.SpawnProcess, which on POSIX is not a subclass of multiprocessing.Process, so this isinstance check will always be false and hung processes won't be killed here.",
+        "severity": "High"
+      },
+      {
+        "category": "test_gap",
+        "comment": "Sleep in test_consumer.py won\u2019t actually wait because time.sleep was monkeypatched above; consider restoring sleep or using a different sync to ensure the flusher has time to process.",
+        "severity": "Medium"
+      },
+      {
+        "category": "concurrency",
+        "comment": "Breaking out of the loop when the deadline has elapsed can skip terminating remaining flusher processes, potentially leaving them running after shutdown; consider ensuring termination is attempted even if the deadline is exceeded.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "Span Buffer Multiprocess Enhancement with Health Monitoring",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "isinstance guard never matches spawn-context processes, so kill() is skipped\nProcesses are created with `multiprocessing.get_context(\"spawn\").Process`, which returns a `SpawnProcess` deriving from `multiprocessing.process.BaseProcess`, not from `multiprocessing.Process`. The guard is therefore always false, so a hung flusher is never killed before `_create_process_for_shards` starts a replacement for the same shards, and each restart leaks another live process holding a Kafka producer and Redis connections until the consumer finally raises after MAX_PROCESS_RESTARTS. The same guard at line 346 means `terminate()` is never called on shutdown either; the previous code called `kill()` unconditionally.",
+            "line": 254,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "When using only the values of a dict use the `values()` method\nReported by ruff(PERF102).",
+            "line": 337,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "join() breaks out of the loop before terminating remaining processes\nWhen the deadline expires the loop breaks before reaching `process.terminate()`, so neither the process being waited on nor any later one is terminated. The old single-process code always called `terminate()` after the wait loop, so shutdown with a timeout now leaves spawn processes running and flushing to Kafka.",
+            "line": 338,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "Added sleep in test_basic is a no-op because time.sleep is monkeypatched\n`time.sleep` is monkeypatched to a no-op at line 15, so this call returns immediately and gives the flusher thread no time to observe the drift change. The assertion on `messages` still depends on the flusher thread winning a race against `step.join()`, which is what the added line was meant to remove.",
+            "line": 62,
+            "path": "tests/sentry/spans/consumers/process/test_consumer.py"
+          }
+        ],
+        "seconds": 204.2,
+        "tool": "nitpick-deep"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "`self.mp_context.Process` is the spawn context's `SpawnProcess`, which subclasses `multiprocessing.process.BaseProcess`, not `multiprocessing.Process` (the concrete `context.Process` class). So `isinstance(process, multiprocessing.Process)` evaluates to `False` for the real flusher processes, and `process.kill()` is never called. The previous code called `self.process.kill()` unconditionally (only catching `ValueError`), so this is a regression: on the `\"hang\"` case the old process is still alive when `_create_process_for_shards` starts a replacement, leaving two processes flushing the same shards and risking duplicate segment production to Kafka. The same `isinstance(..., multiprocessing.Process)` guard exists in `join()` (line ~346) and would likewise skip `terminate()`. Guard against the thread case instead of against `multiprocessing.Process`, e.g. `if not isinstance(process, threading.Thread): process.kill()`.",
+            "line": 254,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "The `spans.buffer.flusher.produce` timer (line 185) and `spans.buffer.segment_size_bytes` (line 195) tag this value as `\"shard\"`, but the `spans.buffer.flusher.wait_produce` timer uses `\"shards\"`. Dashboards/alerts grouping on the shard tag won't consistently match across these metrics. Use the same key (`\"shard\"`) everywhere.",
+            "line": 199,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          }
+        ],
+        "seconds": 97.2,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/getsentry/sentry/pull/93824"
+  }
+}

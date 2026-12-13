@@ -1,0 +1,157 @@
+{
+  "https://github.com/grafana/grafana/pull/103633": {
+    "golden_comments": [
+      {
+        "category": "security",
+        "comment": "The Check operation exhibits asymmetric cache trust logic: cached permission grants are trusted and returned immediately, but cached denials from the same permission cache are ignored, leading to a fresh database lookup. This allows stale cached grants to provide access to revoked resources, posing a security risk. ",
+        "severity": "High"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "The test comment says the cached permissions 'allow access', but the map stores false for dashboards:uid:dash1, so checkPermission will still treat this scope as not allowed.",
+        "severity": "Low"
+      },
+      {
+        "category": "data",
+        "comment": "The cache key construction in `userPermDenialCacheKey` uses simple string concatenation with underscores, which can lead to ambiguous keys and collision risks when any component contains underscores or is empty. This could result in incorrect denial cache hits, affecting user permissions.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "AuthZService: improve authz caching",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Denial cache key omits identity type, so anonymous denials block render service\nThe key is built from namespace, user UID, action, name and parent only, with no identity type. Anonymous and render-service subjects both carry UID `0` (`anonymous:0` and `render:0`), so a denial cached for an anonymous check is served for a render-service check of the same dashboard for up to 30s, denying reads the renderer is entitled to (see `getRendererPermissions`).",
+            "line": 31,
+            "path": "pkg/services/authz/rbac/cache.go"
+          },
+          {
+            "body": "Denial cache key omits identity type, so anonymous denials block renderer checks\n`userPermDenialCacheKey` is built from `checkReq.UserUID` and omits the identity type, so `anonymous:0` and `render:0` produce the identical key `org-12.perm_0_<action>_<name>_<folder>`. The denial entry is read at line 117 before `getRendererPermissions` runs, so an unauthenticated anonymous request that is denied for a dashboard causes the render service to be denied read access to that same dashboard for the 30s TTL, breaking image rendering.",
+            "line": 116,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "Cached denial is not invalidated when a permission is granted\nA denial is cached for the full 30s TTL and nothing deletes it when permissions change, so a user granted access to a resource is still refused until the entry expires. The perm cache has the same TTL, but it is refreshed on the next DB read, whereas the denial entry short-circuits before any lookup and is only overwritten by another denial.",
+            "line": 153,
+            "path": "pkg/services/authz/rbac/service.go"
+          }
+        ],
+        "seconds": 813.4,
+        "tool": "nitpick-deep"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "`userPermDenialCacheKey` concatenates `name` and `parent` with a bare `_` separator and no escaping. Both are resource/folder identifiers taken from the request (`req.GetName()`, `req.GetFolder()`), which can contain `_`. Distinct tuples such as `(name=\"a\", parent=\"b_c\")` and `(name=\"a_b\", parent=\"c\")` therefore produce the same key (`...:action_a_b_c`), so a cached denial for one resource would be returned for a different one until the short TTL expires. This fails closed (it can only wrongly deny, not allow), but it is still an avoidable correctness bug. Use a separator that cannot appear in UIDs or hash/length-prefix the components, consistent with the fixed-field `userPermCacheKey`.",
+            "line": 31,
+            "path": "pkg/services/authz/rbac/cache.go"
+          }
+        ],
+        "seconds": 196.4,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/grafana/grafana/pull/103633"
+  },
+  "https://github.com/grafana/grafana/pull/79265": {
+    "golden_comments": [
+      {
+        "category": "concurrency",
+        "comment": "Race condition: Multiple concurrent requests could pass the device count check simultaneously and create devices beyond the limit. Consider using a database transaction or lock.",
+        "severity": "High"
+      },
+      {
+        "category": "bug",
+        "comment": "Anonymous authentication now fails entirely if anonDeviceService.TagDevice returns ErrDeviceLimitReached. Previously, device tagging was asynchronous and non-blocking. This change prevents anonymous users from authenticating when the device limit is reached.",
+        "severity": "Medium"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "The updateDevice function returns ErrDeviceLimitReached when rowsAffected == 0, but zero affected rows means the device doesn't exist or falls outside the time window, not that a limit was reached.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Time window calculation inconsistency: Using device.UpdatedAt.UTC().Add(-anonymousDeviceExpiration) as the lower bound but device.UpdatedAt as the current time may not match the intended logic. Consider using time.Now().UTC() consistently.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "The `tagDeviceUI` function populates the local cache with the device ID before the `CreateOrUpdateDevice` call. If `ErrDeviceLimitReached` is returned, the cache entry remains set, allowing subsequent requests to bypass the device limit until the cache expires after 29 minutes.",
+        "severity": "High"
+      }
+    ],
+    "pr_title": "Anonymous: Add configurable device limit",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Nil connector stored in socialMap when provider creation fails\nWhen `createOAuthConnector` returns an error, `conn` is a nil `SocialConnector` interface, yet it is still assigned into `ss.socialMap`. `GetOAuthProviders`, `GetOAuthInfoProviders` and the support-bundle `EnabledFn` closure all call `conn.GetOAuthInfo()` on every map entry, so a single misconfigured provider panics the server on the first usage-stat collection or support bundle request instead of being skipped.",
+            "line": 128,
+            "path": "pkg/login/social/social.go"
+          },
+          {
+            "body": "Query prepended to args inside retried callback\n`WithDbSession` retries the callback on sqlite `ErrLocked`/`ErrBusy`, and `args` is captured from the enclosing scope, so each retry prepends `query` again and `Exec` receives a query string as the first bind parameter with too many arguments. The retried update then fails with a SQL error instead of succeeding, and the caller sees a failure unrelated to the device limit.",
+            "line": 84,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          },
+          {
+            "body": "Device limit is bypassed because the cache is populated before the write\ntagDeviceUI writes the device key into localCache before CreateOrUpdateDevice runs, so when the write fails with ErrDeviceLimitReached the cache entry survives. The first request from a new device is rejected, but every later request hits the cache, returns nil, and authenticates, so the device limit never blocks a device.",
+            "line": 147,
+            "path": "pkg/services/anonymous/anonimpl/impl.go"
+          },
+          {
+            "body": "Span flame graph query drops configured label selector\nThe removed block built `labelSelector` from `traceToProfilesOptions.customQuery`/`query` or from the span tags, and the replacement hardcodes `'{}'`. Users who configured a custom query or tag mapping for trace-to-profiles now get a flame graph query with no label filter, so the profile request no longer matches the span's service labels.",
+            "line": 91,
+            "path": "public/app/features/explore/TraceView/components/TraceTimelineViewer/SpanDetail/SpanFlameGraph.tsx"
+          },
+          {
+            "body": "anonymousDeviceLimit inferred as type undefined, not number | undefined\nWith no annotation, TypeScript infers the property type as `undefined`, so the exported `config` singleton exposes `anonymousDeviceLimit: undefined` to every consumer even though the backend always sends an int64. Any code that compares or does arithmetic on `config.anonymousDeviceLimit` fails to compile, and the declared `GrafanaConfig` contract (`number | undefined`) is only satisfied by accident.",
+            "line": 97,
+            "path": "packages/grafana-runtime/src/config.ts"
+          },
+          {
+            "body": "appendUniqueScope ignores its scope argument\nThe helper checks and appends the package constant `OfflineAccessScope` instead of the `scope` parameter, so any caller passing a different scope silently gets `offline_access` added and its own scope dropped. Both current callers pass `OfflineAccessScope`, which hides the defect until the helper is reused.",
+            "line": 537,
+            "path": "pkg/login/social/social.go"
+          },
+          {
+            "body": "RegisterReloadable replaced with a panic\nThe method previously stored the reloadable in `s.reloadables`; it now panics unconditionally, so any provider that registers itself at startup crashes the process. No in-repo caller exists today, but the interface still advertises the method and the `reloadables` field was removed, so the panic is the only remaining behaviour.",
+            "line": 150,
+            "path": "pkg/services/ssosettings/ssosettingsimpl/service.go"
+          }
+        ],
+        "seconds": 191.3,
+        "tool": "nitpick-deep"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "`ProvideAnonDBStore` gained a second parameter (`deviceLimit int64`), but the wire provider set still registers it at `pkg/server/wire.go:374` (`anonstore.ProvideAnonDBStore` + `wire.Bind(new(anonstore.AnonStore), new(*anonstore.AnonDBStore))`). Wire has no provider for `int64`, so injector generation will fail with \"no provider found for int64\", and the previously generated injector (which calls `ProvideAnonDBStore(db)`) no longer compiles against the new signature. Since `impl.go` now constructs the store itself from `cfg.AnonymousDeviceLimit`, either drop the wire registration of `ProvideAnonDBStore`/the `AnonStore` bind (and the now-unused `anonstore` import in wire.go), or pass the limit through wire (e.g. a `wire.Value`/provider derived from `*setting.Cfg`).",
+            "line": 52,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          },
+          {
+            "body": "The limit check is a classic check-then-write race: two concurrent requests from new devices can both run `CountDevices` while the count is still `limit - 1`, both fall through, and both INSERT \u2014 so the device table can exceed `AnonymousDeviceLimit` without bound under load (which is exactly the situation a limit is meant to cap). The `INSERT ... ON CONFLICT` below is already atomic, so consider enforcing the cap in the same statement (e.g. a conditional insert `... WHERE (SELECT COUNT(*) ...) < ?`), or serialise the check with an advisory/row lock, or accept a documented soft limit.",
+            "line": 110,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          },
+          {
+            "body": "Returning `ErrDeviceLimitReached` here is meant to deny the anonymous session, but the limit is only actually enforced once per device: `tagDeviceUI` in `impl.go` does `a.localCache.SetDefault(key, struct{}{})` *before* calling `CreateOrUpdateDevice`. So the first request from an over-limit device errors out, but every subsequent request within the cache TTL (29 min default / 15 min expiry) hits the cache and returns `nil`, and `Authenticate` grants the anonymous identity anyway. If the intent is to keep new devices out, the cache entry must not be written when tagging fails (set/invalidate only after a successful `CreateOrUpdateDevice`), or the limit error must be cached and re-returned.",
+            "line": 45,
+            "path": "pkg/services/anonymous/anonimpl/client.go"
+          },
+          {
+            "body": "`anonymousDeviceLimit = undefined;` infers the property type as exactly `undefined`, not `number | undefined`, so any consumer that actually reads the value (e.g. `config.anonymousDeviceLimit > 0`) hits a TS error such as \"operator '>' cannot be applied to types 'undefined' and 'number'\" and the field can never be assigned a number later. Add the explicit annotation, matching the existing `loginError: string | undefined = undefined;` pattern on line 85.",
+            "line": 97,
+            "path": "packages/grafana-runtime/src/config.ts"
+          }
+        ],
+        "seconds": 78.2,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/grafana/grafana/pull/79265"
+  }
+}

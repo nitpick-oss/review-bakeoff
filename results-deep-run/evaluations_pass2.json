@@ -1,0 +1,916 @@
+{
+  "https://github.com/calcom/cal.com/pull/10600": {
+    "nitpick": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Because backupCodes are decrypted and mutated in memory before being written back, two concurrent login requests using the same backupCode could both pass this check and update, so a single backup code may effectively be accepted more than once if used concurrently, weakening the intended one-time-use semantics.",
+          "severity": "High",
+          "category": "concurrency",
+          "matched_candidate": "Backup code consumption uses a read-then-write sequence with no conditional update or lock, allowing concurrent logins with the same single-use backup code to both succeed",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify the same race condition: backup code validation/consumption is performed via a non-atomic read-then-write sequence, so concurrent requests using the same one-time backup code can both succeed, violating one-time-use semantics."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "twoFactorLostAccess is not reset when the modal is dismissed via X or Escape, so reopening the disable dialog shows the backup code form instead of the TOTP input"
+        },
+        {
+          "candidate": "Dismissing the dialog at the backup codes step via X or Escape skips onEnable and resetState, so viewer invalidation never runs, the 2FA switch stays unchecked, and reopening shows stale backup codes because step remains DisplayBackupCodes"
+        },
+        {
+          "candidate": "Backup code login can bypass password verification because the password check is gated on !credentials.totpCode; a crafted request with any non-empty totpCode and a backupCode skips verifyPassword and authenticates using only a leaked backup code"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The exported function TwoFactor handles backup codes and is in BackupCode.tsx. Inconsistent naming.",
+          "severity": "Low",
+          "category": "style"
+        },
+        {
+          "golden_comment": "Error message mentions 'backup code login' but this is a disable endpoint, not login",
+          "severity": "Low",
+          "category": "doc_defect"
+        },
+        {
+          "golden_comment": "Backup code validation is case-sensitive due to the use of indexOf(). This causes validation to fail if a user enters uppercase hex characters, as backup codes should be case-insensitive for a better user experience.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Object URL for backup codes is not revoked on component unmount, leading to a potential memory leak. This can cause increased memory usage over time, especially if the component is mounted and unmounted frequently.",
+          "severity": "Low",
+          "category": "perf"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 4,
+      "total_golden": 5,
+      "tp": 1,
+      "fp": 3,
+      "fn": 4,
+      "errors_count": 0,
+      "precision": 0.25,
+      "recall": 0.2,
+      "tool": "nitpick",
+      "repo_name": null,
+      "pr_url": null
+    },
+    "mira": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "The exported function TwoFactor handles backup codes and is in BackupCode.tsx. Inconsistent naming.",
+          "severity": "Low",
+          "category": "style"
+        },
+        {
+          "golden_comment": "Error message mentions 'backup code login' but this is a disable endpoint, not login",
+          "severity": "Low",
+          "category": "doc_defect"
+        },
+        {
+          "golden_comment": "Backup code validation is case-sensitive due to the use of indexOf(). This causes validation to fail if a user enters uppercase hex characters, as backup codes should be case-insensitive for a better user experience.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "Because backupCodes are decrypted and mutated in memory before being written back, two concurrent login requests using the same backupCode could both pass this check and update, so a single backup code may effectively be accepted more than once if used concurrently, weakening the intended one-time-use semantics.",
+          "severity": "High",
+          "category": "concurrency"
+        },
+        {
+          "golden_comment": "Object URL for backup codes is not revoked on component unmount, leading to a potential memory leak. This can cause increased memory usage over time, especially if the component is mounted and unmounted frequently.",
+          "severity": "Low",
+          "category": "perf"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 0,
+      "total_golden": 5,
+      "tp": 0,
+      "fp": 0,
+      "fn": 5,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "mira",
+      "repo_name": null,
+      "pr_url": null
+    }
+  },
+  "https://github.com/calcom/cal.com/pull/8087": {
+    "nitpick": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The code uses forEach with async callbacks, which causes asynchronous operations (e.g., calendar/video event deletions, payment refunds) to run concurrently without being awaited. This 'fire-and-forget' behavior leads to unhandled promise rejections, race conditions, and incomplete cleanup, as surrounding try-catch blocks cannot properly handle errors from these unawaited promises. Replace forEach with for...of loops or Promise.all() with map() to ensure proper sequential execution and error handling.",
+          "severity": "Critical",
+          "category": "concurrency",
+          "matched_candidate": "forEach does not await its async callback, so the surrounding try/catch cannot observe rejections from getCalendar or deleteEvent, causing unhandled promise rejections",
+          "confidence": 0.95,
+          "reasoning": "The candidate identifies the same core issue: forEach with an async callback is not awaited, so the surrounding try/catch cannot observe rejections, leading to unhandled promise rejections. This matches the golden comment's concern about fire-and-forget async operations in forEach and improper error handling, even though the candidate mentions fewer examples and omits race conditions/incomplete cleanup."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Reschedule returns true before any calendar event is deleted, so a failed deletion is silently lost"
+        },
+        {
+          "candidate": "requestReschedule does not await deleteEvent before sendRequestRescheduleEmail and the mutation response, so the old event can remain on the user's calendar after the reschedule request succeeds"
+        },
+        {
+          "candidate": "The same async forEach issue exists in packages/app-store/vital/lib/reschedule.ts line 125, causing both reschedule flows to silently drop calendar cancellation errors"
+        },
+        {
+          "candidate": "getCalendar promise is created and discarded when app.variant !== \"calendar\", turning a rejection such as a CalendarService constructor throw into an unhandled rejection"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Consider adding try-catch around the await to handle import failures gracefully",
+          "severity": "Low",
+          "category": "speculative"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 5,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 4,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.2,
+      "recall": 0.5,
+      "tool": "nitpick",
+      "repo_name": null,
+      "pr_url": null
+    },
+    "mira": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Consider adding try-catch around the await to handle import failures gracefully",
+          "severity": "Low",
+          "category": "speculative",
+          "matched_candidate": "Rejections from getCalendar (the app module import is now a dynamic import, so it can reject) or from deleteEvent become unhandled promise rejections instead of handled errors.",
+          "confidence": 0.9,
+          "reasoning": "The candidate identifies that the dynamic import can reject and cause an unhandled promise rejection, which is the same concern as the golden comment about adding try-catch to handle import failures gracefully. It also mentions deleteEvent, but the core import-failure issue matches."
+        },
+        {
+          "golden_comment": "The code uses forEach with async callbacks, which causes asynchronous operations (e.g., calendar/video event deletions, payment refunds) to run concurrently without being awaited. This 'fire-and-forget' behavior leads to unhandled promise rejections, race conditions, and incomplete cleanup, as surrounding try-catch blocks cannot properly handle errors from these unawaited promises. Replace forEach with for...of loops or Promise.all() with map() to ensure proper sequential execution and error handling.",
+          "severity": "Critical",
+          "category": "concurrency",
+          "matched_candidate": "Async callback passed to forEach is not awaited, so the surrounding try/catch at line 135 only covers the synchronous forEach call and cannot catch rejections from getCalendar or deleteEvent, causing unhandled promise rejections that are silently dropped instead of logged.",
+          "confidence": 0.95,
+          "reasoning": "The candidate identifies the same core bug: an async callback passed to forEach is not awaited, so the surrounding try/catch cannot catch promise rejections from async operations, leading to unhandled rejections. This is semantically equivalent to the golden comment's concern about fire-and-forget async forEach behavior."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "The async forEach callback discards the returned deleteEvent/deleteMeeting promises, so deletions may still be in flight or reject after the surrounding reschedule logic has already continued; previously getCalendar was synchronous and initiated eagerly and deterministically."
+        },
+        {
+          "candidate": "Because forEach discards the returned promises, deleteEvent/deleteMeeting calls are not awaited before sendRequestRescheduleEmail and subsequent code runs, so the old booking's calendar/video event can be deleted after the reschedule email is sent or not deleted at all, leaving a dangling external calendar event."
+        }
+      ],
+      "false_negatives": [],
+      "errors": [],
+      "total_candidates": 5,
+      "total_golden": 2,
+      "tp": 2,
+      "fp": 2,
+      "fn": 0,
+      "errors_count": 0,
+      "precision": 0.4,
+      "recall": 1.0,
+      "tool": "mira",
+      "repo_name": null,
+      "pr_url": null
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1": {
+    "nitpick": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The downsize method is defined twice. The second definition, which expects a single dimensions string parameter, overrides the first, which expected separate max_width and max_height parameters. This makes the original method unreachable and breaks existing code that calls it with separate width and height arguments.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "New self.downsize(from, to, dimensions, opts={}) at line 149 shadows the width/height overload, causing OptimizedImage.downsize(path, path, 100, 100, opts) in app/jobs/regular/resize_emoji.rb:14 to raise ArgumentError and break emoji resizing.",
+          "confidence": 0.98,
+          "reasoning": "The candidate identifies the same duplicate/overriding downsize method issue: the new dimensions-based definition shadows the earlier width/height overload, making the original unreachable and breaking callers that pass separate width and height arguments. It even cites a concrete affected call site."
+        },
+        {
+          "golden_comment": "Hardcoding maxSizeKB = 10 * 1024 ignores Discourse.SiteSettings['max_' + type + '_size_kb'], so the client-side limit can diverge from server-side and per-type settings (also applies to the 413 handler below).",
+          "severity": "Low",
+          "category": "bug",
+          "matched_candidate": "Client-side upload size validation uses a hardcoded 10MB limit instead of max_image_size_kb/max_attachment_size_kb, so oversized files pass client validation and the existing utilities test at test/javascripts/lib/utilities-test.js.es6:52 fails.",
+          "confidence": 0.97,
+          "reasoning": "Both identify the same core bug: client-side upload size validation hardcodes a 10MB limit instead of using the per-type Discourse site settings (max_image_size_kb/max_attachment_size_kb), causing client/server divergence. The candidate's mention of a failing test is additional context but does not change the underlying issue."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "413 file_too_large message reports a hardcoded 10240 KB maximum instead of the configured max_image_size_kb, giving users incorrect size information."
+        },
+        {
+          "candidate": "API URL download cap is hardcoded to 10MB for all types, ignoring max_attachment_size_kb and allowing downloads beyond configured limits."
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Passing 80% as the dimensions can fail for animated GIFs when allow_animated_thumbnails is true, since the animated path uses gifsicle --resize-fit which expects WxH geometry, not a percentage; downsizing would then silently fail.",
+          "severity": "Medium",
+          "category": "data"
+        },
+        {
+          "golden_comment": "The loop checking `tempfile.size` may never terminate correctly due to stale cached size, leading to potential infinite loops or incorrect file handling after modifications.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 4,
+      "total_golden": 4,
+      "tp": 2,
+      "fp": 2,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.5,
+      "recall": 0.5,
+      "tool": "nitpick",
+      "repo_name": null,
+      "pr_url": null
+    },
+    "mira": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The downsize method is defined twice. The second definition, which expects a single dimensions string parameter, overrides the first, which expected separate max_width and max_height parameters. This makes the original method unreachable and breaks existing code that calls it with separate width and height arguments.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "Duplicate OptimizedImage.downsize definition shadows the existing 5-argument method, reducing arity to 3..4 and causing the 5-argument call in app/jobs/regular/resize_emoji.rb:14 to raise ArgumentError on every ResizeEmoji job.",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify the same bug: a duplicate OptimizedImage.downsize method definition overrides the original method, making the original signature unreachable and breaking existing callers that pass separate width/height arguments. The candidate adds a specific affected call site, but the underlying issue is the same."
+        },
+        {
+          "golden_comment": "Hardcoding maxSizeKB = 10 * 1024 ignores Discourse.SiteSettings['max_' + type + '_size_kb'], so the client-side limit can diverge from server-side and per-type settings (also applies to the 413 handler below).",
+          "severity": "Low",
+          "category": "bug",
+          "matched_candidate": "validateUploadedFile hardcodes 10*1024 KB for all upload types, so attachments can pass client validation above max_attachment_size_kb and then be rejected server-side; only image uploads should use the raised ceiling.",
+          "confidence": 0.95,
+          "reasoning": "The candidate identifies the same core bug: validateUploadedFile hardcodes a 10*1024 KB limit instead of using the per-type server-side setting, causing client-side validation to diverge from server-side limits. It also notes the impact on attachments versus images, matching the golden concern about per-type settings."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "API download path uses hardcoded 10.megabytes instead of SiteSetting.max_image_size_kb.kilobytes, bypassing the admin-configured upload limit and allowing up to 10MB regardless of the configured cap."
+        },
+        {
+          "candidate": "Size-reduction block only runs for filenames passing FileHelper.is_image?, so non-image uploads such as avatar .zip/.pdf files or attachments can be stored at up to 10MB with no reduction or configured-limit check."
+        },
+        {
+          "candidate": "Raising the byte ceiling to 10MB increases ImageMagick decompression-bomb exposure because large-pixel images are fully decoded up to 10MB instead of being bounded by max_image_size_kb; use the site setting as the ceiling."
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Passing 80% as the dimensions can fail for animated GIFs when allow_animated_thumbnails is true, since the animated path uses gifsicle --resize-fit which expects WxH geometry, not a percentage; downsizing would then silently fail.",
+          "severity": "Medium",
+          "category": "data"
+        },
+        {
+          "golden_comment": "The loop checking `tempfile.size` may never terminate correctly due to stale cached size, leading to potential infinite loops or incorrect file handling after modifications.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 5,
+      "total_golden": 4,
+      "tp": 2,
+      "fp": 3,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.4,
+      "recall": 0.5,
+      "tool": "mira",
+      "repo_name": null,
+      "pr_url": null
+    }
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2": {
+    "nitpick": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "logic: Potential nil pointer exception - if no TopicUser record exists, tu will be nil and calling methods on it will crash",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "unsubscribe crashes with 500 when no TopicUser row exists: TopicUser.find_by returns nil and the next line calls tu.notification_level, raising NoMethodError for any logged-in user with no topic_users row for that topic; the guessable URL makes this reachable",
+          "confidence": 0.98,
+          "reasoning": "Both identify the same bug: TopicUser.find_by can return nil when no record exists, and the subsequent call to tu.notification_level raises a NoMethodError/nil pointer crash. The candidate adds extra context (500 error, guessable URL) but the core issue is identical."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Line too long: 99 > 80 characters (yamllint line-length)"
+        },
+        {
+          "candidate": "Line too long: 93 > 80 characters (yamllint line-length)"
+        },
+        {
+          "candidate": "Line too long: 98 > 80 characters (yamllint line-length)"
+        },
+        {
+          "candidate": "State-changing unsubscribe endpoint is a GET with no CSRF protection: protect_from_forgery does not verify GET requests and the action is exempted from check_xhr, so a third-party page can embed an image URL and silently change a logged-in visitor's notification level"
+        },
+        {
+          "candidate": "respond_instructions footer rendered twice when context posts exist: the footer div was moved inside the context_posts block while the unconditional copy at line 19 was kept, so threaded notification emails show the reply instructions twice"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Typo in property name: 'stopNotificiationsText' should be 'stopNotificationsText' (missing 'n' in 'Notifications')",
+          "severity": "Low",
+          "category": "style"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 6,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 5,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.16666666666666666,
+      "recall": 0.5,
+      "tool": "nitpick",
+      "repo_name": null,
+      "pr_url": null
+    },
+    "mira": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "logic: Potential nil pointer exception - if no TopicUser record exists, tu will be nil and calling methods on it will crash",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "`TopicUser.find_by(...)` can return `nil` when no TopicUser row exists, and the subsequent `tu.notification_level` call raises `NoMethodError` and returns a 500; guard against nil or create the row.",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify the same nil-handling bug: TopicUser.find_by may return nil when no record exists, and calling tu.notification_level on nil will crash. The candidate adds the specific exception/HTTP consequence but matches the golden concern."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "`{{{stopNotificiationsText}}}` renders unescaped HTML, and the interpolated topic title is attacker-controlled, causing stored XSS on the unsubscribe page."
+        },
+        {
+          "candidate": "`notification_level` is nullable, so comparing `nil > TopicUser.notification_levels[:regular]` raises an error; handle nil by defaulting to `regular`."
+        },
+        {
+          "candidate": "The top-level `topicUnsubscribe` route resolves to `topic-unsubscribe`, but the template is at `templates/topic/unsubscribe.hbs`, so the unsubscribe page template will not be found; rename the template or nest the route under `topic`."
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Typo in property name: 'stopNotificiationsText' should be 'stopNotificationsText' (missing 'n' in 'Notifications')",
+          "severity": "Low",
+          "category": "style"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 4,
+      "total_golden": 2,
+      "tp": 1,
+      "fp": 3,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.25,
+      "recall": 0.5,
+      "tool": "mira",
+      "repo_name": null,
+      "pr_url": null
+    }
+  },
+  "https://github.com/grafana/grafana/pull/103633": {
+    "nitpick": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The test comment says the cached permissions 'allow access', but the map stores false for dashboards:uid:dash1, so checkPermission will still treat this scope as not allowed.",
+          "severity": "Low",
+          "category": "doc_defect",
+          "matched_candidate": "Cached denial is not invalidated when a permission is granted: the denial entry lives for the full 30s TTL and is only overwritten by another denial, so a user granted access is still refused until it expires, unlike the perm cache which is refreshed on the next DB read",
+          "confidence": 0.85,
+          "reasoning": "Both comments identify the same underlying problem: a cached denial/false permission entry causes checkPermission to continue refusing access even though the permission should be allowed. The golden comment points to the specific test map entry storing false, while the candidate describes the broader negative-cache invalidation behavior, but they concern the same bug."
+        },
+        {
+          "golden_comment": "The cache key construction in `userPermDenialCacheKey` uses simple string concatenation with underscores, which can lead to ambiguous keys and collision risks when any component contains underscores or is empty. This could result in incorrect denial cache hits, affecting user permissions.",
+          "severity": "Medium",
+          "category": "data",
+          "matched_candidate": "Denial cache key omits identity type: `userPermDenialCacheKey` is built only from namespace, UserUID, action, name and parent, so `anonymous:0` and `render:0` produce the identical key `org-12.perm_0_<action>_<name>_<folder>`, causing an anonymous denial to be served for render-service checks of the same dashboard for up to 30s and denying reads the renderer is entitled to (the denial entry is read before `getRendererPermissions` runs)",
+          "confidence": 0.75,
+          "reasoning": "Both comments identify a collision risk in `userPermDenialCacheKey` that can cause incorrect denial cache hits and affect permissions. The candidate gives a different specific collision cause (missing identity type) than the golden comment's underscore/empty-component ambiguity, but it points to the same underlying cache-key uniqueness bug in the same function."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "The Check operation exhibits asymmetric cache trust logic: cached permission grants are trusted and returned immediately, but cached denials from the same permission cache are ignored, leading to a fresh database lookup. This allows stale cached grants to provide access to revoked resources, posing a security risk. ",
+          "severity": "High",
+          "category": "security"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 3,
+      "tp": 2,
+      "fp": 0,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "tool": "nitpick",
+      "repo_name": null,
+      "pr_url": null
+    },
+    "mira": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The cache key construction in `userPermDenialCacheKey` uses simple string concatenation with underscores, which can lead to ambiguous keys and collision risks when any component contains underscores or is empty. This could result in incorrect denial cache hits, affecting user permissions.",
+          "severity": "Medium",
+          "category": "data",
+          "matched_candidate": "userPermDenialCacheKey concatenates name and parent with an unescaped `_` separator, so distinct tuples like (name=\"a\", parent=\"b_c\") and (name=\"a_b\", parent=\"c\") produce the same cache key, causing a cached denial for one resource to be wrongly returned for another until the TTL expires",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify the same bug: `userPermDenialCacheKey` uses unescaped underscore concatenation, causing ambiguous/colliding cache keys and potentially incorrect cached permission denials."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "The Check operation exhibits asymmetric cache trust logic: cached permission grants are trusted and returned immediately, but cached denials from the same permission cache are ignored, leading to a fresh database lookup. This allows stale cached grants to provide access to revoked resources, posing a security risk. ",
+          "severity": "High",
+          "category": "security"
+        },
+        {
+          "golden_comment": "The test comment says the cached permissions 'allow access', but the map stores false for dashboards:uid:dash1, so checkPermission will still treat this scope as not allowed.",
+          "severity": "Low",
+          "category": "doc_defect"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 1,
+      "total_golden": 3,
+      "tp": 1,
+      "fp": 0,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.3333333333333333,
+      "tool": "mira",
+      "repo_name": null,
+      "pr_url": null
+    }
+  },
+  "https://github.com/grafana/grafana/pull/79265": {
+    "nitpick": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The `tagDeviceUI` function populates the local cache with the device ID before the `CreateOrUpdateDevice` call. If `ErrDeviceLimitReached` is returned, the cache entry remains set, allowing subsequent requests to bypass the device limit until the cache expires after 29 minutes.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "tagDeviceUI populates localCache before CreateOrUpdateDevice succeeds, so when the write fails with ErrDeviceLimitReached the cache entry survives and later requests from the new device bypass the device limit",
+          "confidence": 0.98,
+          "reasoning": "The candidate issue describes the exact same bug as the golden comment: tagDeviceUI populates the local cache before CreateOrUpdateDevice succeeds, and when the write fails with ErrDeviceLimitReached, the cache entry persists, allowing subsequent requests from the new device to bypass the device limit. The wording differs slightly but the underlying concern is identical."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Nil SocialConnector is stored in socialMap when createOAuthConnector fails, causing GetOAuthProviders, GetOAuthInfoProviders, and support-bundle EnabledFn to panic on conn.GetOAuthInfo() instead of skipping the provider"
+        },
+        {
+          "candidate": "WithDbSession retries capture args from the enclosing scope and prepend query on each retry, so Exec receives a query string as the first bind parameter with too many arguments and the retried update fails with a SQL error"
+        },
+        {
+          "candidate": "The span flame graph query replacement hardcodes '{}' instead of building labelSelector from traceToProfilesOptions.customQuery/query or span tags, dropping the configured label filter"
+        },
+        {
+          "candidate": "anonymousDeviceLimit is inferred as type undefined rather than number | undefined because it lacks an annotation, so config.anonymousDeviceLimit is exposed as undefined and comparisons/arithmetic fail to compile"
+        },
+        {
+          "candidate": "appendUniqueScope checks and appends the OfflineAccessScope constant instead of its scope parameter, so callers passing another scope get offline_access added and their own scope dropped"
+        },
+        {
+          "candidate": "RegisterReloadable now panics unconditionally instead of storing the reloadable in s.reloadables, so any provider registering itself at startup crashes the process"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Race condition: Multiple concurrent requests could pass the device count check simultaneously and create devices beyond the limit. Consider using a database transaction or lock.",
+          "severity": "High",
+          "category": "concurrency"
+        },
+        {
+          "golden_comment": "Anonymous authentication now fails entirely if anonDeviceService.TagDevice returns ErrDeviceLimitReached. Previously, device tagging was asynchronous and non-blocking. This change prevents anonymous users from authenticating when the device limit is reached.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The updateDevice function returns ErrDeviceLimitReached when rowsAffected == 0, but zero affected rows means the device doesn't exist or falls outside the time window, not that a limit was reached.",
+          "severity": "Low",
+          "category": "doc_defect"
+        },
+        {
+          "golden_comment": "Time window calculation inconsistency: Using device.UpdatedAt.UTC().Add(-anonymousDeviceExpiration) as the lower bound but device.UpdatedAt as the current time may not match the intended logic. Consider using time.Now().UTC() consistently.",
+          "severity": "Low",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 7,
+      "total_golden": 5,
+      "tp": 1,
+      "fp": 6,
+      "fn": 4,
+      "errors_count": 0,
+      "precision": 0.14285714285714285,
+      "recall": 0.2,
+      "tool": "nitpick",
+      "repo_name": null,
+      "pr_url": null
+    },
+    "mira": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Race condition: Multiple concurrent requests could pass the device count check simultaneously and create devices beyond the limit. Consider using a database transaction or lock.",
+          "severity": "High",
+          "category": "concurrency",
+          "matched_candidate": "The device limit check is a check-then-write race: concurrent requests can both see the count below the limit and both insert, allowing the device table to exceed AnonymousDeviceLimit.",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify the same check-then-write race condition: concurrent requests can pass the device count/limit check simultaneously and insert devices beyond the allowed limit. The candidate explicitly describes the same underlying bug, just with different wording."
+        },
+        {
+          "golden_comment": "The `tagDeviceUI` function populates the local cache with the device ID before the `CreateOrUpdateDevice` call. If `ErrDeviceLimitReached` is returned, the cache entry remains set, allowing subsequent requests to bypass the device limit until the cache expires after 29 minutes.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "ErrDeviceLimitReached is only enforced once per device because tagDeviceUI writes the local cache entry before CreateOrUpdateDevice; subsequent requests within the cache TTL bypass the limit and Authenticate still grants the anonymous identity.",
+          "confidence": 0.98,
+          "reasoning": "The candidate describes the same bug: tagDeviceUI caches the device ID before CreateOrUpdateDevice, so when ErrDeviceLimitReached occurs the cache entry persists and later requests bypass the device limit until TTL expiry. The added detail about Authenticate granting anonymous identity does not change the core match."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Wire registration of ProvideAnonDBStore is stale after it gained a deviceLimit int64 parameter, so Wire has no int64 provider and injector generation/compilation will fail."
+        },
+        {
+          "candidate": "anonymousDeviceLimit = undefined infers the type as exactly undefined instead of number | undefined, causing TypeScript errors for consumers and preventing later numeric assignment."
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Anonymous authentication now fails entirely if anonDeviceService.TagDevice returns ErrDeviceLimitReached. Previously, device tagging was asynchronous and non-blocking. This change prevents anonymous users from authenticating when the device limit is reached.",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "The updateDevice function returns ErrDeviceLimitReached when rowsAffected == 0, but zero affected rows means the device doesn't exist or falls outside the time window, not that a limit was reached.",
+          "severity": "Low",
+          "category": "doc_defect"
+        },
+        {
+          "golden_comment": "Time window calculation inconsistency: Using device.UpdatedAt.UTC().Add(-anonymousDeviceExpiration) as the lower bound but device.UpdatedAt as the current time may not match the intended logic. Consider using time.Now().UTC() consistently.",
+          "severity": "Low",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 4,
+      "total_golden": 5,
+      "tp": 2,
+      "fp": 2,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.5,
+      "recall": 0.4,
+      "tool": "mira",
+      "repo_name": null,
+      "pr_url": null
+    }
+  },
+  "https://github.com/keycloak/keycloak/pull/33832": {
+    "nitpick": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Returns wrong provider (default keystore instead of BouncyCastle)",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "getBouncyCastleProvider returns the JVM default keystore provider (typically SUN) instead of BouncyCastle, so BouncyIntegration.PROVIDER resolves incorrectly and code paths through this provider fail at runtime because other methods throw UnsupportedOperationException.",
+          "confidence": 1.0,
+          "reasoning": "The candidate explicitly states that getBouncyCastleProvider returns the JVM default keystore provider instead of BouncyCastle, which is the same underlying bug described in the golden comment."
+        },
+        {
+          "golden_comment": "Abstract order() method on CryptoProvider may break backward compatibility with existing implementations",
+          "severity": "Low",
+          "category": "speculative",
+          "matched_candidate": "Adding abstract order() to the public CryptoProvider interface breaks out-of-tree implementations, causing compile failures or AbstractMethodError at runtime; it needs a default implementation returning 0.",
+          "confidence": 1.0,
+          "reasoning": "Both comments identify that adding an abstract order() method to CryptoProvider breaks backward compatibility for existing/out-of-tree implementations, with the candidate adding specific failure modes and a suggested default implementation."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "All crypto providers return order() == 200, making provider sorting a no-op and selecting by ServiceLoader/classpath order; deployments with both default and FIPS providers can silently run non-FIPS instead of failing fast with IllegalStateException."
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Dead code exists where ASN1Encoder instances are created and written to, but their results are immediately discarded. The actual encoding is performed by new ASN1Encoder instances created in the subsequent return statement, rendering the earlier operations useless.",
+          "severity": "Low",
+          "category": "perf"
+        },
+        {
+          "golden_comment": "When length starts at -1 from indefinite-length encoding, the arithmetic 'length = length - bytes.length' will behave unexpectedly, potentially leading to incorrect processing of encoded data.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 3,
+      "total_golden": 4,
+      "tp": 2,
+      "fp": 1,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.6666666666666666,
+      "recall": 0.5,
+      "tool": "nitpick",
+      "repo_name": null,
+      "pr_url": null
+    },
+    "mira": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "Dead code exists where ASN1Encoder instances are created and written to, but their results are immediately discarded. The actual encoding is performed by new ASN1Encoder instances created in the subsequent return statement, rendering the earlier operations useless.",
+          "severity": "Low",
+          "category": "perf",
+          "matched_candidate": "Two statements create and write to throw-away `ASN1Encoder` instances whose results are never used; only the encoder built at line 117 is returned, so lines 114-115 are dead work and can be deleted.",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify the same dead code issue: ASN1Encoder instances are created and written to but their results are discarded, with the actual encoding done by a separate encoder in the return statement. The candidate even specifies the same line range (114-115) and return line (117), matching the golden comment's description of useless earlier operations."
+        },
+        {
+          "golden_comment": "Abstract order() method on CryptoProvider may break backward compatibility with existing implementations",
+          "severity": "Low",
+          "category": "speculative",
+          "matched_candidate": "The new `order()` method was added to the public `CryptoProvider` SPI without a default implementation, causing external implementers to fail compilation; it should have a `default` implementation returning `0`.",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify that adding an abstract order() method to CryptoProvider breaks backward compatibility for external implementers. The candidate adds detail about compilation failure and a default implementation, but the underlying concern is the same."
+        }
+      ],
+      "false_positives": [],
+      "false_negatives": [
+        {
+          "golden_comment": "Returns wrong provider (default keystore instead of BouncyCastle)",
+          "severity": "High",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "When length starts at -1 from indefinite-length encoding, the arithmetic 'length = length - bytes.length' will behave unexpectedly, potentially leading to incorrect processing of encoded data.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 2,
+      "total_golden": 4,
+      "tp": 2,
+      "fp": 0,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 1.0,
+      "recall": 0.5,
+      "tool": "mira",
+      "repo_name": null,
+      "pr_url": null
+    }
+  },
+  "https://github.com/getsentry/sentry/pull/67876": {
+    "nitpick": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The code attempts to access integration.metadata[sender][login] without checking for the existence of the sender key. This causes a KeyError for integrations where the sender metadata was not set during creation",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "build_integration raises KeyError and returns a 500 instead of the error page when integration metadata has no sender key, because the pipeline never binds sender and the key is optional",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same bug: accessing integration.metadata[sender][login] without ensuring the sender key exists, causing a KeyError when sender metadata was not set. The candidate adds context about the resulting 500/error page and why sender is missing, but the underlying issue is the same."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Code catches blind exception Exception, reported by ruff BLE001"
+        },
+        {
+          "candidate": "Installer ownership verification is skipped when the Integration row does not exist yet, allowing a user with admin on any Sentry org to attach an installation_id they do not own and gain read access to that installation's private repositories"
+        },
+        {
+          "candidate": "Use datetime.UTC alias instead of the current datetime timezone usage, reported by ruff UP017"
+        },
+        {
+          "candidate": "test_installation_not_found no longer exercises the 404 path because the second request uses a state that does not match the pipeline signature, so the assertion passes for the state-mismatch branch and leaves the IntegrationError path untested"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Null reference if github_authenticated_user state is missing",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "OAuth state uses pipeline.signature (static) instead of a per-request random value",
+          "severity": "Medium",
+          "category": "security"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 5,
+      "total_golden": 3,
+      "tp": 1,
+      "fp": 4,
+      "fn": 2,
+      "errors_count": 0,
+      "precision": 0.2,
+      "recall": 0.3333333333333333,
+      "tool": "nitpick",
+      "repo_name": null,
+      "pr_url": null
+    },
+    "mira": {
+      "skipped": false,
+      "true_positives": [],
+      "false_positives": [
+        {
+          "candidate": "Token exchange `data` omits the `redirect_uri` parameter that was included in the authorize redirect; per OAuth 2.0 spec it must be included identically, otherwise GitHub may reject the exchange with `redirect_uri_mismatch`. Add the same `absolute_uri(reverse(\"sentry-extension-setup\", kwargs={\"provider_id\": \"github\"}))` used in the authorize step."
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "Null reference if github_authenticated_user state is missing",
+          "severity": "Medium",
+          "category": "bug"
+        },
+        {
+          "golden_comment": "OAuth state uses pipeline.signature (static) instead of a per-request random value",
+          "severity": "Medium",
+          "category": "security"
+        },
+        {
+          "golden_comment": "The code attempts to access integration.metadata[sender][login] without checking for the existence of the sender key. This causes a KeyError for integrations where the sender metadata was not set during creation",
+          "severity": "High",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 1,
+      "total_golden": 3,
+      "tp": 0,
+      "fp": 1,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "tool": "mira",
+      "repo_name": null,
+      "pr_url": null
+    }
+  },
+  "https://github.com/getsentry/sentry/pull/93824": {
+    "nitpick": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "The test_basic function in test_consumer.py uses a monkeypatched time.sleep that returns immediately, but then calls time.sleep(0.1) expecting it to actually wait.",
+          "severity": "Low",
+          "category": "test_gap",
+          "matched_candidate": "Added time.sleep in test_basic is a no-op because time.sleep is monkeypatched, so it does not give the flusher thread time to observe the drift change and the race remains",
+          "confidence": 0.98,
+          "reasoning": "Both comments identify that time.sleep in test_basic is monkeypatched to return immediately, so the call does not actually wait as intended. The candidate adds the consequence that the flusher thread doesn't get time to observe the drift change, but it points to the same underlying bug."
+        },
+        {
+          "golden_comment": "Because flusher processes are created via multiprocessing.get_context('spawn').Process, they are instances of multiprocessing.context.SpawnProcess, which on POSIX is not a subclass of multiprocessing.Process, so this isinstance check will always be false and hung processes won't be killed here.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "isinstance guard checks multiprocessing.Process, but spawn-context processes derive from multiprocessing.process.BaseProcess, so the guard is always false and kill() is skipped, leaking hung flusher processes on restart",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify the same bug: the isinstance check against multiprocessing.Process is always false for spawn-context processes (which derive from BaseProcess/SpawnProcess, not Process), so hung flusher processes are not killed. The candidate's wording differs slightly (BaseProcess vs SpawnProcess) but points to the identical underlying issue and consequence."
+        },
+        {
+          "golden_comment": "Sleep in test_consumer.py won\u2019t actually wait because time.sleep was monkeypatched above; consider restoring sleep or using a different sync to ensure the flusher has time to process.",
+          "severity": "Medium",
+          "category": "test_gap",
+          "matched_candidate": "Added time.sleep in test_basic is a no-op because time.sleep is monkeypatched, so it does not give the flusher thread time to observe the drift change and the race remains",
+          "confidence": 0.95,
+          "reasoning": "Both comments identify that the added time.sleep is ineffective because time.sleep is monkeypatched, so it does not actually wait/synchronize the flusher thread. The candidate points to the same underlying bug, even if the test name differs."
+        },
+        {
+          "golden_comment": "Breaking out of the loop when the deadline has elapsed can skip terminating remaining flusher processes, potentially leaving them running after shutdown; consider ensuring termination is attempted even if the deadline is exceeded.",
+          "severity": "Medium",
+          "category": "concurrency",
+          "matched_candidate": "join() breaks out of the loop when the deadline expires before process.terminate(), so the waited-on process and later processes are not terminated on shutdown timeout",
+          "confidence": 0.97,
+          "reasoning": "Both comments identify the same bug: the loop breaks on deadline expiry before calling process.terminate(), so the current and subsequent flusher processes are never terminated and may keep running after shutdown. The candidate adds detail about the waited-on process but describes the same underlying issue."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "Dict values are accessed without using the values() method, violating ruff PERF102"
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "In the SpanFlusher flush loop, metric tags inconsistently use 'shard' (e.g., in spans.buffer.flusher.produce and spans.buffer.segment_size_bytes) and 'shards' (in spans.buffer.flusher.wait_produce) for the same shard identifier value. This prevents correct metric aggregation across flush stages \u2014 dashboards and alerts filtering by tag 'shard' will miss data tagged as 'shards' and vice versa.",
+          "severity": "Medium",
+          "category": "bug"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 5,
+      "total_golden": 5,
+      "tp": 4,
+      "fp": 1,
+      "fn": 1,
+      "errors_count": 0,
+      "precision": 0.8,
+      "recall": 0.8,
+      "tool": "nitpick",
+      "repo_name": null,
+      "pr_url": null
+    },
+    "mira": {
+      "skipped": false,
+      "true_positives": [
+        {
+          "golden_comment": "In the SpanFlusher flush loop, metric tags inconsistently use 'shard' (e.g., in spans.buffer.flusher.produce and spans.buffer.segment_size_bytes) and 'shards' (in spans.buffer.flusher.wait_produce) for the same shard identifier value. This prevents correct metric aggregation across flush stages \u2014 dashboards and alerts filtering by tag 'shard' will miss data tagged as 'shards' and vice versa.",
+          "severity": "Medium",
+          "category": "bug",
+          "matched_candidate": "The spans.buffer.flusher.produce and spans.buffer.segment_size_bytes metrics use the tag key \"shard\", while spans.buffer.flusher.wait_produce uses \"shards\", causing inconsistent dashboard/alert grouping.",
+          "confidence": 0.99,
+          "reasoning": "The candidate identifies the exact same issue: inconsistent use of 'shard' vs 'shards' tag keys across the same three metrics (spans.buffer.flusher.produce, spans.buffer.segment_size_bytes, and spans.buffer.flusher.wait_produce), and notes the same consequence of breaking dashboard/alert grouping. This is a semantic match to the golden comment."
+        },
+        {
+          "golden_comment": "Because flusher processes are created via multiprocessing.get_context('spawn').Process, they are instances of multiprocessing.context.SpawnProcess, which on POSIX is not a subclass of multiprocessing.Process, so this isinstance check will always be false and hung processes won't be killed here.",
+          "severity": "High",
+          "category": "bug",
+          "matched_candidate": "The isinstance(process, multiprocessing.Process) guard is false for spawn-context SpawnProcess objects, so process.kill() is never called; this regresses the hang case by leaving the old process alive when a replacement starts, risking duplicate shard flushing and duplicate Kafka segment production.",
+          "confidence": 0.99,
+          "reasoning": "The candidate identifies the same core bug: the isinstance(process, multiprocessing.Process) check fails for spawn-context SpawnProcess objects, so process.kill() is never invoked and hung processes are not killed. The added consequences about duplicate flushing are extra context but do not change the underlying issue."
+        }
+      ],
+      "false_positives": [
+        {
+          "candidate": "The same incorrect isinstance(process, multiprocessing.Process) guard in join() would likewise skip terminate() for real flusher processes."
+        }
+      ],
+      "false_negatives": [
+        {
+          "golden_comment": "The test_basic function in test_consumer.py uses a monkeypatched time.sleep that returns immediately, but then calls time.sleep(0.1) expecting it to actually wait.",
+          "severity": "Low",
+          "category": "test_gap"
+        },
+        {
+          "golden_comment": "Sleep in test_consumer.py won\u2019t actually wait because time.sleep was monkeypatched above; consider restoring sleep or using a different sync to ensure the flusher has time to process.",
+          "severity": "Medium",
+          "category": "test_gap"
+        },
+        {
+          "golden_comment": "Breaking out of the loop when the deadline has elapsed can skip terminating remaining flusher processes, potentially leaving them running after shutdown; consider ensuring termination is attempted even if the deadline is exceeded.",
+          "severity": "Medium",
+          "category": "concurrency"
+        }
+      ],
+      "errors": [],
+      "total_candidates": 3,
+      "total_golden": 5,
+      "tp": 2,
+      "fp": 1,
+      "fn": 3,
+      "errors_count": 0,
+      "precision": 0.6666666666666666,
+      "recall": 0.4,
+      "tool": "mira",
+      "repo_name": null,
+      "pr_url": null
+    }
+  }
+}

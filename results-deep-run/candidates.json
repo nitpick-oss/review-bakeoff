@@ -1,0 +1,450 @@
+{
+  "https://github.com/calcom/cal.com/pull/10600": {
+    "nitpick": [
+      {
+        "text": "twoFactorLostAccess is not reset when the modal is dismissed via X or Escape, so reopening the disable dialog shows the backup code form instead of the TOTP input",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Dismissing the dialog at the backup codes step via X or Escape skips onEnable and resetState, so viewer invalidation never runs, the 2FA switch stays unchecked, and reopening shows stale backup codes because step remains DisplayBackupCodes",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Backup code login can bypass password verification because the password check is gated on !credentials.totpCode; a crafted request with any non-empty totpCode and a backupCode skips verifyPassword and authenticates using only a leaked backup code",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Backup code consumption uses a read-then-write sequence with no conditional update or lock, allowing concurrent logins with the same single-use backup code to both succeed",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/calcom/cal.com/pull/8087": {
+    "nitpick": [
+      {
+        "text": "forEach does not await its async callback, so the surrounding try/catch cannot observe rejections from getCalendar or deleteEvent, causing unhandled promise rejections",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Reschedule returns true before any calendar event is deleted, so a failed deletion is silently lost",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "requestReschedule does not await deleteEvent before sendRequestRescheduleEmail and the mutation response, so the old event can remain on the user's calendar after the reschedule request succeeds",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The same async forEach issue exists in packages/app-store/vital/lib/reschedule.ts line 125, causing both reschedule flows to silently drop calendar cancellation errors",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "getCalendar promise is created and discarded when app.variant !== \"calendar\", turning a rejection such as a CalendarService constructor throw into an unhandled rejection",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "Async callback passed to forEach is not awaited, so the surrounding try/catch at line 135 only covers the synchronous forEach call and cannot catch rejections from getCalendar or deleteEvent, causing unhandled promise rejections that are silently dropped instead of logged.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "In the parallel change, the async forEach callback is not awaited and rejections are not propagated, so the surrounding try/catch no longer catches errors from getCalendar (now backed by a dynamic import) or deleteEvent; those become unhandled promise rejections that are silently lost instead of logged.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The async forEach callback discards the returned deleteEvent/deleteMeeting promises, so deletions may still be in flight or reject after the surrounding reschedule logic has already continued; previously getCalendar was synchronous and initiated eagerly and deterministically.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Because forEach discards the returned promises, deleteEvent/deleteMeeting calls are not awaited before sendRequestRescheduleEmail and subsequent code runs, so the old booking's calendar/video event can be deleted after the reschedule email is sent or not deleted at all, leaving a dangling external calendar event.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Rejections from getCalendar (the app module import is now a dynamic import, so it can reject) or from deleteEvent become unhandled promise rejections instead of handled errors.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1": {
+    "nitpick": [
+      {
+        "text": "Client-side upload size validation uses a hardcoded 10MB limit instead of max_image_size_kb/max_attachment_size_kb, so oversized files pass client validation and the existing utilities test at test/javascripts/lib/utilities-test.js.es6:52 fails.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "New self.downsize(from, to, dimensions, opts={}) at line 149 shadows the width/height overload, causing OptimizedImage.downsize(path, path, 100, 100, opts) in app/jobs/regular/resize_emoji.rb:14 to raise ArgumentError and break emoji resizing.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "413 file_too_large message reports a hardcoded 10240 KB maximum instead of the configured max_image_size_kb, giving users incorrect size information.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "API URL download cap is hardcoded to 10MB for all types, ignoring max_attachment_size_kb and allowing downloads beyond configured limits.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "Duplicate OptimizedImage.downsize definition shadows the existing 5-argument method, reducing arity to 3..4 and causing the 5-argument call in app/jobs/regular/resize_emoji.rb:14 to raise ArgumentError on every ResizeEmoji job.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "validateUploadedFile hardcodes 10*1024 KB for all upload types, so attachments can pass client validation above max_attachment_size_kb and then be rejected server-side; only image uploads should use the raised ceiling.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "API download path uses hardcoded 10.megabytes instead of SiteSetting.max_image_size_kb.kilobytes, bypassing the admin-configured upload limit and allowing up to 10MB regardless of the configured cap.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Size-reduction block only runs for filenames passing FileHelper.is_image?, so non-image uploads such as avatar .zip/.pdf files or attachments can be stored at up to 10MB with no reduction or configured-limit check.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Raising the byte ceiling to 10MB increases ImageMagick decompression-bomb exposure because large-pixel images are fully decoded up to 10MB instead of being bounded by max_image_size_kb; use the site setting as the ceiling.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2": {
+    "nitpick": [
+      {
+        "text": "unsubscribe crashes with 500 when no TopicUser row exists: TopicUser.find_by returns nil and the next line calls tu.notification_level, raising NoMethodError for any logged-in user with no topic_users row for that topic; the guessable URL makes this reachable",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Line too long: 99 > 80 characters (yamllint line-length)",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Line too long: 93 > 80 characters (yamllint line-length)",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Line too long: 98 > 80 characters (yamllint line-length)",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "State-changing unsubscribe endpoint is a GET with no CSRF protection: protect_from_forgery does not verify GET requests and the action is exempted from check_xhr, so a third-party page can embed an image URL and silently change a logged-in visitor's notification level",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "respond_instructions footer rendered twice when context posts exist: the footer div was moved inside the context_posts block while the unconditional copy at line 19 was kept, so threaded notification emails show the reply instructions twice",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "`{{{stopNotificiationsText}}}` renders unescaped HTML, and the interpolated topic title is attacker-controlled, causing stored XSS on the unsubscribe page.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "`TopicUser.find_by(...)` can return `nil` when no TopicUser row exists, and the subsequent `tu.notification_level` call raises `NoMethodError` and returns a 500; guard against nil or create the row.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "`notification_level` is nullable, so comparing `nil > TopicUser.notification_levels[:regular]` raises an error; handle nil by defaulting to `regular`.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The top-level `topicUnsubscribe` route resolves to `topic-unsubscribe`, but the template is at `templates/topic/unsubscribe.hbs`, so the unsubscribe page template will not be found; rename the template or nest the route under `topic`.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/grafana/grafana/pull/103633": {
+    "nitpick": [
+      {
+        "text": "Denial cache key omits identity type: `userPermDenialCacheKey` is built only from namespace, UserUID, action, name and parent, so `anonymous:0` and `render:0` produce the identical key `org-12.perm_0_<action>_<name>_<folder>`, causing an anonymous denial to be served for render-service checks of the same dashboard for up to 30s and denying reads the renderer is entitled to (the denial entry is read before `getRendererPermissions` runs)",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Cached denial is not invalidated when a permission is granted: the denial entry lives for the full 30s TTL and is only overwritten by another denial, so a user granted access is still refused until it expires, unlike the perm cache which is refreshed on the next DB read",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "userPermDenialCacheKey concatenates name and parent with an unescaped `_` separator, so distinct tuples like (name=\"a\", parent=\"b_c\") and (name=\"a_b\", parent=\"c\") produce the same cache key, causing a cached denial for one resource to be wrongly returned for another until the TTL expires",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/grafana/grafana/pull/79265": {
+    "nitpick": [
+      {
+        "text": "Nil SocialConnector is stored in socialMap when createOAuthConnector fails, causing GetOAuthProviders, GetOAuthInfoProviders, and support-bundle EnabledFn to panic on conn.GetOAuthInfo() instead of skipping the provider",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "WithDbSession retries capture args from the enclosing scope and prepend query on each retry, so Exec receives a query string as the first bind parameter with too many arguments and the retried update fails with a SQL error",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "tagDeviceUI populates localCache before CreateOrUpdateDevice succeeds, so when the write fails with ErrDeviceLimitReached the cache entry survives and later requests from the new device bypass the device limit",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The span flame graph query replacement hardcodes '{}' instead of building labelSelector from traceToProfilesOptions.customQuery/query or span tags, dropping the configured label filter",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "anonymousDeviceLimit is inferred as type undefined rather than number | undefined because it lacks an annotation, so config.anonymousDeviceLimit is exposed as undefined and comparisons/arithmetic fail to compile",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "appendUniqueScope checks and appends the OfflineAccessScope constant instead of its scope parameter, so callers passing another scope get offline_access added and their own scope dropped",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "RegisterReloadable now panics unconditionally instead of storing the reloadable in s.reloadables, so any provider registering itself at startup crashes the process",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "Wire registration of ProvideAnonDBStore is stale after it gained a deviceLimit int64 parameter, so Wire has no int64 provider and injector generation/compilation will fail.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The device limit check is a check-then-write race: concurrent requests can both see the count below the limit and both insert, allowing the device table to exceed AnonymousDeviceLimit.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "ErrDeviceLimitReached is only enforced once per device because tagDeviceUI writes the local cache entry before CreateOrUpdateDevice; subsequent requests within the cache TTL bypass the limit and Authenticate still grants the anonymous identity.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "anonymousDeviceLimit = undefined infers the type as exactly undefined instead of number | undefined, causing TypeScript errors for consumers and preventing later numeric assignment.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/keycloak/keycloak/pull/33832": {
+    "nitpick": [
+      {
+        "text": "getBouncyCastleProvider returns the JVM default keystore provider (typically SUN) instead of BouncyCastle, so BouncyIntegration.PROVIDER resolves incorrectly and code paths through this provider fail at runtime because other methods throw UnsupportedOperationException.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "All crypto providers return order() == 200, making provider sorting a no-op and selecting by ServiceLoader/classpath order; deployments with both default and FIPS providers can silently run non-FIPS instead of failing fast with IllegalStateException.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Adding abstract order() to the public CryptoProvider interface breaks out-of-tree implementations, causing compile failures or AbstractMethodError at runtime; it needs a default implementation returning 0.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "The new `order()` method was added to the public `CryptoProvider` SPI without a default implementation, causing external implementers to fail compilation; it should have a `default` implementation returning `0`.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Two statements create and write to throw-away `ASN1Encoder` instances whose results are never used; only the encoder built at line 117 is returned, so lines 114-115 are dead work and can be deleted.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/getsentry/sentry/pull/67876": {
+    "nitpick": [
+      {
+        "text": "build_integration raises KeyError and returns a 500 instead of the error page when integration metadata has no sender key, because the pipeline never binds sender and the key is optional",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Code catches blind exception Exception, reported by ruff BLE001",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Installer ownership verification is skipped when the Integration row does not exist yet, allowing a user with admin on any Sentry org to attach an installation_id they do not own and gain read access to that installation's private repositories",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Use datetime.UTC alias instead of the current datetime timezone usage, reported by ruff UP017",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "test_installation_not_found no longer exercises the 404 path because the second request uses a state that does not match the pipeline signature, so the assertion passes for the state-mismatch branch and leaves the IntegrationError path untested",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "Token exchange `data` omits the `redirect_uri` parameter that was included in the authorize redirect; per OAuth 2.0 spec it must be included identically, otherwise GitHub may reject the exchange with `redirect_uri_mismatch`. Add the same `absolute_uri(reverse(\"sentry-extension-setup\", kwargs={\"provider_id\": \"github\"}))` used in the authorize step.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/getsentry/sentry/pull/93824": {
+    "nitpick": [
+      {
+        "text": "isinstance guard checks multiprocessing.Process, but spawn-context processes derive from multiprocessing.process.BaseProcess, so the guard is always false and kill() is skipped, leaking hung flusher processes on restart",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Same isinstance guard at line 346 prevents terminate() from being called on shutdown, leaving spawn processes running",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Dict values are accessed without using the values() method, violating ruff PERF102",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "join() breaks out of the loop when the deadline expires before process.terminate(), so the waited-on process and later processes are not terminated on shutdown timeout",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Added time.sleep in test_basic is a no-op because time.sleep is monkeypatched, so it does not give the flusher thread time to observe the drift change and the race remains",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "mira": [
+      {
+        "text": "The isinstance(process, multiprocessing.Process) guard is false for spawn-context SpawnProcess objects, so process.kill() is never called; this regresses the hang case by leaving the old process alive when a replacement starts, risking duplicate shard flushing and duplicate Kafka segment production.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The same incorrect isinstance(process, multiprocessing.Process) guard in join() would likewise skip terminate() for real flusher processes.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The spans.buffer.flusher.produce and spans.buffer.segment_size_bytes metrics use the tag key \"shard\", while spans.buffer.flusher.wait_produce uses \"shards\", causing inconsistent dashboard/alert grouping.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  }
+}

@@ -1,0 +1,157 @@
+{
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "The downsize method is defined twice. The second definition, which expects a single dimensions string parameter, overrides the first, which expected separate max_width and max_height parameters. This makes the original method unreachable and breaks existing code that calls it with separate width and height arguments.",
+        "severity": "Medium"
+      },
+      {
+        "category": "bug",
+        "comment": "Hardcoding maxSizeKB = 10 * 1024 ignores Discourse.SiteSettings['max_' + type + '_size_kb'], so the client-side limit can diverge from server-side and per-type settings (also applies to the 413 handler below).",
+        "severity": "Low"
+      },
+      {
+        "category": "data",
+        "comment": "Passing 80% as the dimensions can fail for animated GIFs when allow_animated_thumbnails is true, since the animated path uses gifsicle --resize-fit which expects WxH geometry, not a percentage; downsizing would then silently fail.",
+        "severity": "Medium"
+      },
+      {
+        "category": "bug",
+        "comment": "The loop checking `tempfile.size` may never terminate correctly due to stale cached size, leading to potential infinite loops or incorrect file handling after modifications.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "FEATURE: automatically downsize large images",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Hardcoded 10MB limit ignores site settings and breaks existing test\nThe client-side size check no longer reads `max_image_size_kb` / `max_attachment_size_kb`, so a 5 MB PDF passes client validation on a site with the default 3072 KB attachment limit and only fails after the upload round-trip. It also breaks the existing test at `test/javascripts/lib/utilities-test.js.es6:52`, which sets `max_image_size_kb = 5` and expects `validUpload` to reject a 10 KB file.",
+            "line": 182,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          },
+          {
+            "body": "Duplicate downsize definition shadows the width/height overload\nThe new `def self.downsize(from, to, dimensions, opts={})` at line 149 replaces this definition entirely, since Ruby keeps only the last definition of a method. `app/jobs/regular/resize_emoji.rb:14` still calls `OptimizedImage.downsize(path, path, 100, 100, opts)` with five arguments, which now raises `ArgumentError: wrong number of arguments (5 for 3..4)` and breaks emoji resizing.",
+            "line": 146,
+            "path": "app/models/optimized_image.rb"
+          },
+          {
+            "body": "413 error message reports hardcoded max size instead of configured limit\nThe 413 handler now reports a fixed 10240 KB maximum in the `file_too_large` message regardless of the configured `max_image_size_kb`, so users on sites with a smaller limit are told the wrong size. The server rejected the upload at its own limit, which this message no longer reflects.",
+            "line": 246,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          },
+          {
+            "body": "API URL download cap hardcoded to 10MB, ignoring site settings\nThe download cap for API URL uploads is now a fixed 10 MB for every `type`, including attachments, so `max_attachment_size_kb` no longer bounds what the server will fetch. A site that lowered its limits still downloads up to 10 MB before the validator rejects the file.",
+            "line": 55,
+            "path": "app/controllers/uploads_controller.rb"
+          }
+        ],
+        "seconds": 96.4,
+        "tool": "nitpick-deep"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "This adds a second `self.downsize(from, to, dimensions, opts={})` while the existing `self.downsize(from, to, max_width, max_height, opts={})` at lines 145-147 is left in place. Ruby does not overload methods \u2014 the later definition wins, so the 4-arg version is dead and `downsize` now accepts at most 4 arguments (`3..4`). `app/jobs/regular/resize_emoji.rb:14` still calls `OptimizedImage.downsize(path, path, 100, 100, opts)` with 5 positional arguments, which will raise `ArgumentError: wrong number of arguments (given 5, expected 3..4)` on every ResizeEmoji job.",
+            "line": 149,
+            "path": "app/models/optimized_image.rb"
+          },
+          {
+            "body": "`validateUploadedFile` is shared by both image and attachment uploads (`type` is set to `'image'` or `'attachment'` at line 158), but this now hardcodes `10 * 1024` for every type. Previously it used `Discourse.SiteSettings['max_' + type + '_size_kb']`. The server-side `Validators::UploadValidator#maximum_file_size` still rejects attachments larger than `max_attachment_size_kb`, so an attachment between the configured limit and 10MB will pass client validation and then be rejected server-side with a confusing error. Only image uploads should get the raised 10MB ceiling (since the server now downsizes them); attachments should keep respecting the configured limit.",
+            "line": 182,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          },
+          {
+            "body": "The API download path now uses a hardcoded `10.megabytes` instead of `SiteSetting.max_image_size_kb.kilobytes`. This bypasses the admin-configured upload limit for this endpoint: an authenticated API client can force the server to fetch and store up to 10MB irrespective of the configured cap (which may be 0 / disabled, or much smaller).\n\nThe new size-reduction block only runs for files whose name passes `FileHelper.is_image?`, so non-image uploads (e.g. `type=avatar` with a `.zip`/`.pdf` name, or attachments) are stored at up to 10MB with no reduction and no configured-limit check \u2014 `Upload.create_for` does not validate `filesize` against any setting (see `app/models/upload.rb:59-150`).\n\nRaising the byte ceiling also enlarges the ImageMagick decompression-bomb surface: a small JPEG/PNG with enormous pixel dimensions now gets fully decoded up to 10MB, which previously was bounded by `max_image_size_kb`. Use the site setting (or the max of the relevant settings) as the ceiling rather than a literal.",
+            "line": 55,
+            "path": "app/controllers/uploads_controller.rb"
+          }
+        ],
+        "seconds": 72.3,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1"
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "logic: Potential nil pointer exception - if no TopicUser record exists, tu will be nil and calling methods on it will crash",
+        "severity": "High"
+      },
+      {
+        "category": "style",
+        "comment": "Typo in property name: 'stopNotificiationsText' should be 'stopNotificationsText' (missing 'n' in 'Notifications')",
+        "severity": "Low"
+      }
+    ],
+    "pr_title": "FEATURE: per-topic unsubscribe option in emails",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "unsubscribe crashes with 500 when no TopicUser row exists\n`TopicUser.find_by` returns nil for any logged-in user who has no topic_users row for that topic, and the next line calls `tu.notification_level`, raising NoMethodError. The URL is guessable (`/t/:id/unsubscribe`), so any logged-in user hitting it for a topic they never visited gets a 500 instead of a page.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          },
+          {
+            "body": "line too long (99 > 80 characters)\nReported by yamllint(line-length).",
+            "line": 985,
+            "path": "config/locales/client.en.yml"
+          },
+          {
+            "body": "line too long (93 > 80 characters)\nReported by yamllint(line-length).",
+            "line": 1853,
+            "path": "config/locales/server.en.yml"
+          },
+          {
+            "body": "line too long (98 > 80 characters)\nReported by yamllint(line-length).",
+            "line": 1855,
+            "path": "config/locales/server.en.yml"
+          },
+          {
+            "body": "State-changing unsubscribe endpoint is a GET with no CSRF protection\nprotect_from_forgery does not verify GET requests, and the action is also exempted from check_xhr, so any third-party page can embed <img src=\"https://forum/t/123/unsubscribe\"> and silently change a logged-in visitor's notification level for that topic. Two requests flip a watching user to regular and then to muted, so the attacker can suppress notifications entirely.",
+            "line": 98,
+            "path": "app/controllers/topics_controller.rb"
+          },
+          {
+            "body": "respond_instructions footer rendered twice when context posts exist\nThe footer div was moved inside the context_posts block while the unconditional copy at line 19 was kept, so notification emails with prior replies show the reply instructions twice. The duplicate is visible to every recipient of a threaded notification email.",
+            "line": 6,
+            "path": "app/views/email/notification.html.erb"
+          }
+        ],
+        "seconds": 288.3,
+        "tool": "nitpick-deep"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "`{{{stopNotificiationsText}}}` renders unescaped HTML, and the string it renders is built in `topic-unsubscribe.js.es6` by `I18n.t(\"topic.unsubscribe.stop_notifications\", { title: this.get(\"model.fancyTitle\") })`. The client I18n implementation does a plain `message.replace(regex, value)` (see `app/assets/javascripts/locales/i18n.js`, `I18n.interpolate`), so `title` is injected verbatim with no escaping; the locale string is `\"You will stop receiving notifications for <strong>{{title}}</strong>.\"`, so the escaping must happen on `title`. Because the topic title is attacker-controlled user content (any user who can create a topic), a title like `<img src=x onerror=alert(document.cookie)>` executes script on the app origin whenever any user opens `/t/:slug/:id/unsubscribe` \u2014 including via a mailed unsubscribe link. This is stored XSS on an authenticated session.",
+            "line": 3,
+            "path": "app/assets/javascripts/discourse/templates/topic/unsubscribe.hbs"
+          },
+          {
+            "body": "`TopicUser.find_by(...)` returns `nil` when there is no `TopicUser` row for this user/topic (e.g. an authenticated user who never interacted with the topic opens `/t/:id/unsubscribe`). The very next line calls `tu.notification_level`, which raises `NoMethodError` and returns a 500. Guard against `nil` before mutating and saving.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          },
+          {
+            "body": "`tu = TopicUser.find_by(user_id: current_user.id, topic_id: params[:topic_id])` returns `nil` whenever the user has never interacted with the topic in a way that created a `TopicUser` row (very common \u2014 e.g. a user who received an email for a topic they only visited anonymously, or a brand-new record). `tu.notification_level` on line 107 then raises `NoMethodError` \u2192 500 instead of unsubscribing. Even when a row exists, `notification_level` is nullable in this schema, so `nil > TopicUser.notification_levels[:regular]` raises the same error. The action should create the row (e.g. via `TopicUser.change`/`find_or_create_by`) and handle a nil `notification_level` defaulting to `regular`.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          },
+          {
+            "body": "The route is declared as top-level `topicUnsubscribe`, which Discourse/Ember resolves to the dashed module name `topic-unsubscribe` for its controller, view and template (note the accompanying `controllers/topic-unsubscribe.js.es6` and `views/topic-unsubscribe.js.es6` are both dashed). But the template for this screen was added at `templates/topic/unsubscribe.hbs`, i.e. the nested key `topic/unsubscribe`. That key only matches a nested route named `topic.unsubscribe`, not a top-level `topicUnsubscribe`, so the template won't be found and the unsubscribe page will fail to render. Either rename the template to `templates/topic-unsubscribe.hbs`, or nest the route under the `topic` resource.",
+            "line": 13,
+            "path": "app/assets/javascripts/discourse/routes/app-route-map.js.es6"
+          }
+        ],
+        "seconds": 95.8,
+        "tool": "mira"
+      }
+    ],
+    "url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2"
+  }
+}
