@@ -66,3 +66,10 @@ def test_the_path_handed_to_a_tool_is_absolute_because_the_tool_runs_in_another_
     given = args[args.index("--config") + 1]
     assert given == str(tmp_path / "s" / "r.mira.yaml")
 
+
+
+def test_the_deep_nitpick_tool_gets_the_same_untracked_config_as_the_fast_one(tmp_path):
+    repo = tmp_path / "r"
+    repo.mkdir()
+    assert EP.prepare("nitpick-deep", tmp_path, repo) == []
+    assert 'model: "flash"' in (repo / ".nitpick.yaml").read_text()

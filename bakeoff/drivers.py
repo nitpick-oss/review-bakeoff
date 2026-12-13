@@ -99,6 +99,14 @@ def nitpick_command(base: str, head: str, repo: Path, extra: list[str] | None = 
     return ["nitpick", "review", "-repo", str(repo), "-base", base, "-format", "json", "-fresh"]
 
 
+def nitpick_deep_command(base: str, head: str, repo: Path, extra: list[str] | None = None) -> list[str]:
+    """The agent-loop review: full turns, whole-repository reads and Mira's prompts, which is its default.
+
+    `review` is nitpick's fast path and was never meant to compete with Mira. This is the command that does.
+    """
+    return ["nitpick", "deep-review", "-repo", str(repo), "-base", base, "-format", "json", "-fresh"]
+
+
 def mira_command(base: str, head: str, repo: Path, extra: list[str] | None = None) -> list[str]:
     return ["mira", "review", "--base", base, "--output", "json", *(extra or [])]
 
@@ -116,6 +124,7 @@ def openhands_command(base: str, head: str, repo: Path, extra: list[str] | None 
 
 TOOLS = {
     "nitpick": (nitpick_command, parse_nitpick),
+    "nitpick-deep": (nitpick_deep_command, parse_nitpick),
     "mira": (mira_command, parse_mira),
     "openhands": (openhands_command, parse_agent),
 }

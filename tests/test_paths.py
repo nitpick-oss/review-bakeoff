@@ -106,3 +106,15 @@ def test_mira_exiting_with_any_other_code_is_a_failed_run_even_if_it_printed_a_r
     except drivers.RunFailed:
         return
     raise AssertionError("only the blocker gate's exit 1 is a finished review")
+
+
+def test_the_deep_nitpick_tool_runs_deep_review_fresh_and_review_stays_the_fast_path():
+    from pathlib import Path
+
+    deep = drivers.TOOLS["nitpick-deep"][0]("a", "b", Path("."))
+    assert deep[:2] == ["nitpick", "deep-review"] and "-fresh" in deep
+    assert drivers.TOOLS["nitpick"][0]("a", "b", Path("."))[:2] == ["nitpick", "review"]
+
+
+def test_the_deep_nitpick_report_is_read_and_a_replay_of_it_is_refused_like_the_fast_one():
+    assert drivers.TOOLS["nitpick-deep"][1] is drivers.parse_nitpick

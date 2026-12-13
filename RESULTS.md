@@ -1,4 +1,8 @@
-# First run: nitpick and Mira on 10 pull requests
+# First run: nitpick's fast review and Mira on 10 pull requests
+
+**This is the wrong comparison for nitpick.** It ran `nitpick review`, the fast path, which was never meant to
+compete with Mira. The command built to compete is `nitpick deep-review`, and it is not in this run. A run with it
+is the next one. Nothing below says anything about `deep-review`.
 
 **This run does not separate the two tools.** Read the interval, not the point estimates.
 

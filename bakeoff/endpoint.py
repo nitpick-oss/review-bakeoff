@@ -46,7 +46,7 @@ class Endpoint:
                 f"  api_key_env: {KEY_VARIABLE}\n"
             )
             return ["--config", str(path), "--no-walkthrough"]
-        if tool == "nitpick":
+        if tool in ("nitpick", "nitpick-deep"):
             roles = "".join(
                 f"  {role}:\n    provider: nitpick\n    model: {json.dumps(self.model)}\n"
                 for role in ("default", "review", "triage", "fix")
