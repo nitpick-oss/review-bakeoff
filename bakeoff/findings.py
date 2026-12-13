@@ -23,3 +23,7 @@ class RunFailed(Exception):
     opposite facts, so a driver that cannot tell which it saw raises this and the PR is recorded as
     failed, and left out of the score for that tool rather than scored as a clean review.
     """
+
+    def __init__(self, message: str, log: str = "") -> None:
+        super().__init__(message)
+        self.log = log

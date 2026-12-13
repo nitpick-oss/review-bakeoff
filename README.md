@@ -44,6 +44,14 @@ runs the tools and writes their comments in the shape the judge reads (`bakeoff.
 6. Everything a tool writes passes through `bakeoff.scrub`, and a run exits non-zero if a key-shaped string
    is still in `results/`. `scripts/check-secrets.sh` is the same gate for a commit and for CI.
    OpenHands writes its environment, including its API key, into its event stream; that is why.
+7. **A replayed answer is not a measurement.** nitpick answers from a server's record when it is signed in
+   to one. The driver passes `-fresh` and refuses any report whose notary says it replayed answers.
+8. **One endpoint for every tool** (`--base-url`, `--model`, `--key-env`, `bakeoff/endpoint.py`). Each tool
+   gets a minimal environment, Mira a `.mira.yaml` written outside the checkout, nitpick an untracked
+   `.nitpick.yaml`, and Mira runs with `--no-walkthrough` (the summary is not findings).
+9. **OpenHands goes through `bakeoff/shim.py`.** It pins a `prompt_cache_key` to every conversation and has no
+   setting to omit it, and a gateway that enforces a spend cap refuses a field it cannot price. The relay
+   removes `prompt_cache_key` and `prompt_cache_retention` and nothing else.
 
 ## Limits
 
@@ -55,13 +63,23 @@ runs the tools and writes their comments in the shape the judge reads (`bakeoff.
 - **Golden comments are one human's list.** A real defect that a tool finds and the list does not contain
   counts against the tool.
 
+## Smoke run (not a result)
+
+One pull request (calcom/cal.com#8087), one model (`deepseek-flash-latest` through a nitpick gateway),
+2 golden comments. nitpick finished in 249s with 3 findings and Mira in 90s with 4 comments; both flag
+the golden `forEach`-with-async-callback defect and neither the speculative try-catch one. That is one
+pull request read by hand, not scored by the judge, and it says nothing about quality. OpenHands ran 25
+minutes and was stopped by the run's own time limit with no output; it has no result. The harness found
+and fixed four bugs of its own on this run, each with a test that fails without the fix.
+
 ## Run it
 
 ```
 uv sync
 uv run python -c "from pathlib import Path; from bakeoff import corpus; corpus.fetch(Path('work/golden'))"
-export OPENROUTER_API_KEY=...          # and each tool's own setup: see its README
-uv run python -m bakeoff.run --tool nitpick --tool mira --limit 2 --max-usd 2
+export BENCH_KEY=...                   # the key for the endpoint; each tool's own setup: see its README
+uv run python -m bakeoff.run --tool nitpick --tool mira --limit 2 --max-usd 2 \
+  --base-url https://example/v1 --model MODEL --key-env BENCH_KEY
 ```
 
 Then score `results/benchmark_data.json` with Martian's `offline/` pipeline.

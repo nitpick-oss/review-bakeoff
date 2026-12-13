@@ -45,7 +45,14 @@ def parse_nitpick(out: str) -> list[Finding]:
     except json.JSONDecodeError as e:
         raise RunFailed(f"nitpick printed no JSON report: {e}") from e
     if not report.get("complete"):
-        raise RunFailed(f"nitpick did not finish: {report.get('incomplete_reasons')} {report.get('failed_stages')}")
+        raise RunFailed(
+            f"nitpick did not finish: {report.get('incomplete_reasons')} {report.get('failed_stages')}"
+        )
+    # A signed-in nitpick answers from the server's record of an earlier review of the same inputs. That
+    # is a stored answer and not a model run, so it measures nothing about the model and is refused.
+    replayed = (report.get("notary") or {}).get("Replayed", 0)
+    if replayed:
+        raise RunFailed(f"nitpick replayed {replayed} recorded answers instead of calling a model")
     return [
         Finding(f["path"], int(f.get("line", 0)), f"{f.get('title', '')}\n{f.get('rationale', '')}".strip())
         for f in report.get("findings", [])
@@ -60,7 +67,9 @@ def parse_mira(out: str) -> list[Finding]:
         raise RunFailed(f"mira printed no JSON: {e}") from e
     items = doc if isinstance(doc, list) else doc.get("comments", doc.get("findings"))
     if items is None:
-        raise RunFailed(f"mira's JSON has neither comments nor findings: keys {sorted(doc) if isinstance(doc, dict) else '?'}")
+        raise RunFailed(
+            f"mira's JSON has neither comments nor findings: keys {sorted(doc) if isinstance(doc, dict) else '?'}"
+        )
     found = []
     for c in items:
         body = c.get("body") or c.get("message") or c.get("comment") or ""
@@ -80,19 +89,29 @@ def parse_agent(out: str) -> list[Finding]:
         raise RunFailed(f"the agent's findings are not JSON: {e}") from e
     if not isinstance(items, list):
         raise RunFailed("the agent's findings are not a list")
-    return [Finding(str(i.get("path", "")), int(i.get("line") or 0), str(i.get("body", "")).strip()) for i in items]
+    return [
+        Finding(str(i.get("path", "")), int(i.get("line") or 0), str(i.get("body", "")).strip())
+        for i in items
+    ]
 
 
-def nitpick_command(base: str, head: str, repo: Path) -> list[str]:
-    return ["nitpick", "review", "-repo", str(repo), "-base", base, "-format", "json"]
+def nitpick_command(base: str, head: str, repo: Path, extra: list[str] | None = None) -> list[str]:
+    return ["nitpick", "review", "-repo", str(repo), "-base", base, "-format", "json", "-fresh"]
 
 
-def mira_command(base: str, head: str, repo: Path) -> list[str]:
-    return ["mira", "review", "--base", base, "--output", "json"]
+def mira_command(base: str, head: str, repo: Path, extra: list[str] | None = None) -> list[str]:
+    return ["mira", "review", "--base", base, "--output", "json", *(extra or [])]
 
 
-def openhands_command(base: str, head: str, repo: Path) -> list[str]:
-    return ["openhands", "--headless", "--override-with-envs", "--json", "-t", AGENT_PROMPT.format(base=base, head=head)]
+def openhands_command(base: str, head: str, repo: Path, extra: list[str] | None = None) -> list[str]:
+    return [
+        "openhands",
+        "--headless",
+        "--override-with-envs",
+        "--json",
+        "-t",
+        AGENT_PROMPT.format(base=base, head=head),
+    ]
 
 
 TOOLS = {
@@ -102,15 +121,31 @@ TOOLS = {
 }
 
 
-def run_tool(tool: str, repo: Path, base: str, head: str, env: dict[str, str], timeout: int = 3600) -> Run:
+def run_tool(
+    tool: str,
+    repo: Path,
+    base: str,
+    head: str,
+    env: dict[str, str],
+    timeout: int = 3600,
+    extra: list[str] | None = None,
+) -> Run:
     """Run one tool on one checkout. Everything it printed is scrubbed before it is returned."""
     import time
 
     command, parse = TOOLS[tool]
+    # The tool runs with this directory as its cwd, so a relative path to it would be resolved twice.
+    repo = repo.resolve()
     start = time.monotonic()
     try:
         proc = subprocess.run(
-            command(base, head, repo), cwd=repo, env=env, capture_output=True, text=True, timeout=timeout, check=False
+            command(base, head, repo, extra),
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
         )
     except subprocess.TimeoutExpired as e:
         raise RunFailed(f"{tool} did not finish in {timeout}s") from e
@@ -118,5 +153,9 @@ def run_tool(tool: str, repo: Path, base: str, head: str, env: dict[str, str], t
         raise RunFailed(f"{tool} is not installed: {e}") from e
     log = scrub(proc.stdout + "\n--- stderr ---\n" + proc.stderr, env)
     if proc.returncode != 0:
-        raise RunFailed(f"{tool} exited {proc.returncode}: {log[-400:]}")
-    return Run(parse(proc.stdout), time.monotonic() - start, log)
+        raise RunFailed(f"{tool} exited {proc.returncode}: {log[-400:]}", log)
+    try:
+        findings = parse(proc.stdout)
+    except RunFailed as e:
+        raise RunFailed(str(e), log) from e
+    return Run(findings, time.monotonic() - start, log)
