@@ -2,7 +2,7 @@
 
 A bakeoff of open-source AI pull request reviewers, run on a public corpus so anyone can rerun it.
 
-**One small run is in [RESULTS.md](RESULTS.md), and it does not separate the tools.** Numbers are added only by
+**Three small runs (9 to 10 pull requests) are in [RESULTS.md](RESULTS.md); none yet clears a 95% two-sided interval against Mira at that sample size.** Numbers are added only by
 a run that follows the protocol below, with the raw outputs committed beside them.
 
 ## Tools
