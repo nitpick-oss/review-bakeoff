@@ -1,0 +1,209 @@
+{
+  "https://github.com/calcom/cal.com/pull/10600": {
+    "golden_comments": [
+      {
+        "category": "style",
+        "comment": "The exported function TwoFactor handles backup codes and is in BackupCode.tsx. Inconsistent naming.",
+        "severity": "Low"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "Error message mentions 'backup code login' but this is a disable endpoint, not login",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Backup code validation is case-sensitive due to the use of indexOf(). This causes validation to fail if a user enters uppercase hex characters, as backup codes should be case-insensitive for a better user experience.",
+        "severity": "Medium"
+      },
+      {
+        "category": "concurrency",
+        "comment": "Because backupCodes are decrypted and mutated in memory before being written back, two concurrent login requests using the same backupCode could both pass this check and update, so a single backup code may effectively be accepted more than once if used concurrently, weakening the intended one-time-use semantics.",
+        "severity": "High"
+      },
+      {
+        "category": "perf",
+        "comment": "Object URL for backup codes is not revoked on component unmount, leading to a potential memory leak. This can cause increased memory usage over time, especially if the component is mounted and unmounted frequently.",
+        "severity": "Low"
+      }
+    ],
+    "pr_title": "feat: 2fa backup codes",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Lost-access toggle button submits the form\nThe new Button has no type, so inside the Form it defaults to submit and clicking it runs handleDisable with the current values. The toggle then flips twoFactorLostAccess and clears the fields, so the user can trigger a disable request (and an error message) just by switching to backup-code entry.",
+            "line": 113,
+            "path": "apps/web/components/settings/DisableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Backup code formatter is used before initialization\nhandleSetup runs when the password form is submitted, but formatBackupCode is declared later as a const. The call at line 95 therefore throws a ReferenceError before the QR code step is reached, so enabling 2FA fails whenever the setup response is successful.",
+            "line": 95,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Malformed backupCodes JSON crashes disable endpoint\n`JSON.parse(symmetricDecrypt(user.backupCodes, ...))` has no error handling, so a corrupt or differently-keyed backupCodes value throws and the handler returns an unhandled 500 instead of a 400 error. The user is then unable to disable 2FA through this endpoint.",
+            "line": 58,
+            "path": "apps/web/pages/api/auth/two-factor/totp/disable.ts"
+          },
+          {
+            "body": "Malformed backupCodes JSON crashes login\n`JSON.parse(symmetricDecrypt(user.backupCodes, ...))` runs without a try/catch, so a corrupt or differently-keyed stored value throws an unhandled exception inside authorize. The login request then fails with a 500 instead of a recoverable error code, and the user cannot log in.",
+            "line": 139,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          }
+        ],
+        "seconds": 6.0,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Non-string backupCode crashes the disable handler\n`req.body.backupCode.replaceAll` throws a TypeError when `backupCode` is a number or object because the branch only checks truthiness. The handler has no try/catch, so the request returns 500 instead of `IncorrectBackupCode`.",
+            "line": 61,
+            "path": "apps/web/pages/api/auth/two-factor/totp/disable.ts"
+          },
+          {
+            "body": "Non-string backupCode throws in authorize\n`credentials.backupCode.replaceAll` assumes a string, but the value comes from the request body. A non-string value throws inside `authorize` and surfaces as an internal error instead of `IncorrectBackupCode`.",
+            "line": 144,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          },
+          {
+            "body": "Exhausted backup codes are never reported as missing\nThe login path replaces a used code with `null` but never checks whether the array is empty, so an exhausted set is never reported as missing. The `null` entries are also never pruned, so the stored array grows with each use.",
+            "line": 148,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          },
+          {
+            "body": "Clipboard write failure is unhandled and still shows success toast\n`navigator.clipboard.writeText` returns a promise that is not awaited or caught, so when the clipboard API is unavailable or denied the rejection is unhandled and the success toast still shows.",
+            "line": 278,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Backup codes have low entropy and are stored reversibly\n`crypto.randomBytes(5).toString(\"hex\")` gives only 40 bits of entropy, and the codes are encrypted rather than hashed, so a database read plus the encryption key yields usable codes.",
+            "line": 61,
+            "path": "apps/web/pages/api/auth/two-factor/totp/setup.ts"
+          }
+        ],
+        "seconds": 136.6,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Backup code login skips password verification when totpCode is also sent\nThe password check at line 121 is gated on `!credentials.totpCode`, so a request carrying any non-empty `totpCode` plus a `backupCode` reaches the new backup-code branch without the password ever being verified. A leaked backup code alone then authenticates the account, so the second factor becomes a single factor.",
+            "line": 131,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          },
+          {
+            "body": "Closing the dialog via Escape or outside click skips onEnable and resetState\n`onEnable()` and `resetState()` are only invoked from the Close button, but Radix `Dialog` also closes on Escape and outside click, which calls `onOpenChange` in `two-factor-auth.tsx` and only flips `enableModalOpen`. The user's 2FA is already enabled server-side, yet the parent never invalidates `viewer.me`, so the switch stays unchecked, and reopening the modal resumes at the backup-codes step because `step` was never reset.",
+            "line": 269,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Backup code consumption is a non-atomic read-modify-write\nThe code is looked up in a decrypted array and the array is rewritten in a separate update, with no lock or conditional write. Two concurrent logins with the same backup code both pass the `indexOf` check and both succeed, and two concurrent logins with different codes can silently restore a code the other request consumed.",
+            "line": 148,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          },
+          {
+            "body": "Object URL for backup codes is never revoked on unmount\n`URL.createObjectURL` is only revoked when a new URL is created in a later `handleSetup` call, so the blob URL and its backup-code contents stay alive for the lifetime of the page after the modal closes. Add a cleanup effect that revokes `backupCodesUrl` on unmount.",
+            "line": 99,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Clipboard write is not awaited and success toast fires regardless\n`navigator.clipboard.writeText` returns a promise that rejects when clipboard permission is denied or the page is not focused, and the rejection is unhandled while `showToast(..., \"success\")` still runs. The user is told the backup codes were copied even though nothing was written.",
+            "line": 278,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "tabIndex={-1} removes keyboard access to the password visibility toggle\nThe show/hide password control is now skipped by Tab, so keyboard-only users cannot toggle password visibility on any `PasswordField` in the app. The button already has `type=\"button\"` and an `sr-only` label, so it was previously reachable and announced.",
+            "line": 49,
+            "path": "packages/ui/components/form/inputs/Input.tsx"
+          }
+        ],
+        "seconds": 353.7,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/calcom/cal.com/pull/10600"
+  },
+  "https://github.com/calcom/cal.com/pull/8087": {
+    "golden_comments": [
+      {
+        "category": "speculative",
+        "comment": "Consider adding try-catch around the await to handle import failures gracefully",
+        "severity": "Low"
+      },
+      {
+        "category": "concurrency",
+        "comment": "The code uses forEach with async callbacks, which causes asynchronous operations (e.g., calendar/video event deletions, payment refunds) to run concurrently without being awaited. This 'fire-and-forget' behavior leads to unhandled promise rejections, race conditions, and incomplete cleanup, as surrounding try-catch blocks cannot properly handle errors from these unawaited promises. Replace forEach with for...of loops or Promise.all() with map() to ensure proper sequential execution and error handling.",
+        "severity": "Critical"
+      }
+    ],
+    "pr_title": "Async import of the appStore packages",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Async forEach callbacks are not awaited\nforEach ignores the promises returned by its async callback, so the surrounding try/catch cannot catch rejections from getCalendar or deleteEvent and the function returns before calendar cleanup finishes. A failed calendar deletion becomes an unhandled rejection and the reschedule reports success while the old event remains.",
+            "line": 125,
+            "path": "packages/app-store/wipemycalother/lib/reschedule.ts"
+          },
+          {
+            "body": "forEach async callback is not awaited\nThe callback passed to forEach is now async, but forEach ignores returned promises, so the reschedule handler continues before deleteEvent resolves. Any rejection from getCalendar or deleteEvent becomes an unhandled rejection, and the surrounding try/catch no longer catches it.",
+            "line": 553,
+            "path": "packages/trpc/server/routers/viewer/bookings.tsx"
+          },
+          {
+            "body": "Async forEach callback is not awaited\nThe async callback passed to forEach is not awaited by Reschedule, so calendar and video-reference deletions can still be running after the function returns. A rejected getCalendar or deleteEvent promise is also detached from the surrounding try/catch.",
+            "line": 125,
+            "path": "packages/app-store/vital/lib/reschedule.ts"
+          },
+          {
+            "body": "Async forEach callback is not awaited\nThe callback passed to forEach is async, so the handler continues without waiting for getCalendar or the calendar update operations. The request can finish while updates are still pending, and rejected promises from the callback are not propagated to the handler.",
+            "line": 461,
+            "path": "packages/features/bookings/lib/handleCancelBooking.ts"
+          }
+        ],
+        "seconds": 3.9,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Recurring booking calendar deletions are no longer awaited\nThe `forEach` callback is async, so `await getCalendar(credential)` suspends it and `apiDeletes.push(...)` runs after the loop has already returned. `Promise.all(prismaPromises.concat(apiDeletes))` at line 652 therefore sees an empty array and the response is sent before the calendar deletions complete, so they can be lost when the request ends. The non-recurring branch at lines 480-483 was converted to a `for...of` loop for exactly this reason; the recurring branch was not.",
+            "line": 461,
+            "path": "packages/features/bookings/lib/handleCancelBooking.ts"
+          },
+          {
+            "body": "Async forEach makes the surrounding try/catch ineffective\n`forEach` discards the promise returned by the async callback, so a rejection from `await getCalendar(...)` (or from `deleteEvent`) is not caught by the `try/catch` at line 124 and becomes an unhandled rejection instead of being logged. The same `forEach(async ...)` change was made in `packages/app-store/wipemycalother/lib/reschedule.ts` and `packages/trpc/server/routers/viewer/bookings.tsx`.",
+            "line": 125,
+            "path": "packages/app-store/vital/lib/reschedule.ts"
+          }
+        ],
+        "seconds": 66.6,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "async forEach callback escapes the surrounding try/catch\n`forEach` does not await its callback, so rejections from `getCalendar` or `deleteEvent` are no longer caught by the `try` block at line 135 and become unhandled promise rejections. The function also continues to `sendRequestRescheduleEmail` before the calendar deletions have finished.",
+            "line": 125,
+            "path": "packages/app-store/vital/lib/reschedule.ts"
+          },
+          {
+            "body": "Async forEach leaves recurring calendar deletions unawaited\nThe callback now awaits getCalendar, so it returns at the first await and the pushes into apiDeletes happen after the loop has finished. `await Promise.all(prismaPromises.concat(apiDeletes))` at line 652 can therefore run against an empty array, and the handler returns before the external calendar events are deleted. Rejections from the callback become unhandled promise rejections instead of being reported.",
+            "line": 461,
+            "path": "packages/features/bookings/lib/handleCancelBooking.ts"
+          },
+          {
+            "body": "requestReschedule returns before calendar events are deleted\nThe `forEach` callback is now async, so the mutation resolves while `getCalendar` and `deleteEvent` are still in flight and any rejection is unhandled. The old calendar event can remain on the user's calendar after the reschedule request has been acknowledged.",
+            "line": 553,
+            "path": "packages/trpc/server/routers/viewer/bookings.tsx"
+          }
+        ],
+        "seconds": 119.4,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/calcom/cal.com/pull/8087"
+  }
+}

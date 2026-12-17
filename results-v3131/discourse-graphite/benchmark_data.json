@@ -1,0 +1,164 @@
+{
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "The downsize method is defined twice. The second definition, which expects a single dimensions string parameter, overrides the first, which expected separate max_width and max_height parameters. This makes the original method unreachable and breaks existing code that calls it with separate width and height arguments.",
+        "severity": "Medium"
+      },
+      {
+        "category": "bug",
+        "comment": "Hardcoding maxSizeKB = 10 * 1024 ignores Discourse.SiteSettings['max_' + type + '_size_kb'], so the client-side limit can diverge from server-side and per-type settings (also applies to the 413 handler below).",
+        "severity": "Low"
+      },
+      {
+        "category": "data",
+        "comment": "Passing 80% as the dimensions can fail for animated GIFs when allow_animated_thumbnails is true, since the animated path uses gifsicle --resize-fit which expects WxH geometry, not a percentage; downsizing would then silently fail.",
+        "severity": "Medium"
+      },
+      {
+        "category": "bug",
+        "comment": "The loop checking `tempfile.size` may never terminate correctly due to stale cached size, leading to potential infinite loops or incorrect file handling after modifications.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "FEATURE: automatically downsize large images",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Downsize call passes invalid dimensions to OptimizedImage\nOptimizedImage.downsize now expects a dimensions string like \"100x100\", but this call passes \"80%\" as max_width and omits max_height, so the interpolated dimensions become \"80%x\". The resulting ImageMagick downsize instruction is malformed and the loop never reduces the file, leaving oversized uploads to fail at Upload.create_for.",
+            "line": 67,
+            "path": "app/controllers/uploads_controller.rb"
+          },
+          {
+            "body": "Client size check ignores configured max size setting\nThe client now always validates against 10MB instead of Discourse.SiteSettings['max_' + type + '_size_kb'], so when an admin sets a smaller limit the browser accepts files the server will reject, and the error message reports the wrong max_size_kb.",
+            "line": 182,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          },
+          {
+            "body": "API download limit hardcoded to 10MB ignoring site setting\nThe download cap was changed from SiteSetting.max_image_size_kb to a fixed 10.megabytes, so an admin who lowers max_image_size_kb to restrict uploads still allows API URL fetches up to 10MB. This bypasses the configured limit and can be used to pull large remote files into the server.",
+            "line": 55,
+            "path": "app/controllers/uploads_controller.rb"
+          }
+        ],
+        "seconds": 4.1,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "`downsize` call with a percentage string only works via the shadowing overload\nThe new call site passes `\"80%\"` as the third argument, which the surviving width/height signature would interpolate into `80%x` and hand to ImageMagick as `-resize 80%x\\>`. The call only works because the shadowing definition at line 149 happens to accept a dimensions string, so the two definitions cannot both be kept.",
+            "line": 146,
+            "path": "app/models/optimized_image.rb"
+          },
+          {
+            "body": "Duplicate `downsize` definition shadows width/height overload\nThe new four-argument `downsize` has the same arity as the existing `downsize(from, to, max_width, max_height, opts={})` and is defined after it, so it shadows the original method entirely. Existing callers that pass a width and height, such as `OptimizedImage.downsize(path, path, 100, 100)`, now hit the new definition, which treats the third argument as the dimensions string and drops the fourth, producing `-resize 100\\>` instead of `-resize 100x100\\>` and silently ignoring the height.",
+            "line": 149,
+            "path": "app/models/optimized_image.rb"
+          },
+          {
+            "body": "Client upload size check ignores the configured site setting\nThe client-side size check no longer reads `max_<type>_size_kb`, so a site that sets `max_image_size_kb` or `max_attachment_size_kb` below 10MB now lets the browser accept the file and only fails after the upload round trip. The alert also reports 10240 KB to the user regardless of the configured limit.",
+            "line": 182,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          },
+          {
+            "body": "API URL download cap hardcoded to 10MB, ignoring the site setting\nThe API download cap is now a hardcoded 10MB instead of `SiteSetting.max_image_size_kb`, so a site configured with a smaller limit will download and store files up to 10MB through the API path. The downsize block below only applies to images, so non-image attachments bypass the configured limit entirely.",
+            "line": 55,
+            "path": "app/controllers/uploads_controller.rb"
+          }
+        ],
+        "seconds": 130.6,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Second `self.downsize` definition shadows the 5-argument version and breaks ResizeEmoji\nThe new 4-argument `self.downsize(from, to, dimensions, opts={})` is defined after the existing 5-argument `self.downsize(from, to, max_width, max_height, opts={})` at line 145, so the later definition replaces the earlier one. `OptimizedImage.downsize(path, path, 100, 100, opts)` in `app/jobs/regular/resize_emoji.rb:14` now passes 5 arguments to a method that accepts at most 4 and raises `ArgumentError`, breaking emoji resizing.",
+            "line": 149,
+            "path": "app/models/optimized_image.rb"
+          },
+          {
+            "body": "Hardcoded 10MB client limit ignores max_image_size_kb and max_attachment_size_kb\nThe client-side size check no longer reads `Discourse.SiteSettings['max_' + type + '_size_kb']`, so it ignores the configured image and attachment limits and treats both types as 10MB. A site configured with a 3MB limit lets a 5MB attachment pass client validation and then fail server-side in `Validators::UploadValidator#maximum_file_size`, and the alert reports 10240kb regardless of the setting.",
+            "line": 182,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          },
+          {
+            "body": "API URL download cap hardcoded to 10MB instead of max_image_size_kb\nThe API URL download cap is now a fixed `10.megabytes` instead of `SiteSetting.max_image_size_kb.kilobytes`. A site that lowered `max_image_size_kb` to limit disk and bandwidth use will still fetch up to 10MB from a remote URL before the upload validator rejects it.",
+            "line": 55,
+            "path": "app/controllers/uploads_controller.rb"
+          },
+          {
+            "body": "Oversized animated GIF uploads are flattened to a single frame\n`OptimizedImage.downsize` selects `downsize_instructions` unless `allow_animation` is set, and that instruction uses `convert #{from}[0]`, which keeps only the first frame. When `allow_animated_thumbnails` is disabled, an oversized animated GIF upload is silently flattened to a static image before being stored as the original.",
+            "line": 67,
+            "path": "app/controllers/uploads_controller.rb"
+          },
+          {
+            "body": "413 error message reports hardcoded 10240kb instead of configured limit\nThe 413 branch now reports a hardcoded 10240kb in the `file_too_large` alert instead of `Discourse.SiteSettings.max_image_size_kb`. Users on sites with a smaller configured limit are told the maximum is 10MB, which contradicts the actual server limit.",
+            "line": 246,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          }
+        ],
+        "seconds": 91.3,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1"
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "logic: Potential nil pointer exception - if no TopicUser record exists, tu will be nil and calling methods on it will crash",
+        "severity": "High"
+      },
+      {
+        "category": "style",
+        "comment": "Typo in property name: 'stopNotificiationsText' should be 'stopNotificationsText' (missing 'n' in 'Notifications')",
+        "severity": "Low"
+      }
+    ],
+    "pr_title": "FEATURE: per-topic unsubscribe option in emails",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Unsubscribe crashes when no TopicUser row exists\nA user who has never visited the topic has no TopicUser row, so `TopicUser.find_by` returns nil and `tu.notification_level` raises NoMethodError. The unsubscribe link is reachable from emails for topics the user may not have opened, so this is a 500 instead of a redirect or no-op.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          }
+        ],
+        "seconds": 8.8,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Unsubscribe crashes when no TopicUser row exists\nA user who has never visited the topic has no TopicUser row, so find_by returns nil and the next line raises NoMethodError on notification_level. The unsubscribe link is mailed to users who can lack a row for that topic, so the 500 is reachable from the email link.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          }
+        ],
+        "seconds": 174.3,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "unsubscribe crashes when no TopicUser row exists\n`TopicUser.find_by` returns nil for any user without a row for this topic, and the next line dereferences `tu.notification_level`, raising NoMethodError and a 500. This is reachable whenever the unsubscribe URL is opened by a logged-in account other than the one that was emailed (forwarded mail, second account) or after the row is removed.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          },
+          {
+            "body": "State-changing GET endpoint with no CSRF protection\nThe new `unsubscribe` action mutates `TopicUser.notification_level` on a GET, and Rails' `protect_from_forgery` only verifies non-GET requests, so no CSRF token is checked. Any third-party page can embed `<img src=\"https://forum/t/<slug>/<id>/unsubscribe\">` and silently mute or unmute the victim's notifications for that topic. `skip_before_filter :check_xhr` on line 32 removes the remaining XHR requirement, so a plain cross-site GET reaches the action.",
+            "line": 98,
+            "path": "app/controllers/topics_controller.rb"
+          }
+        ],
+        "seconds": 87.7,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2"
+  }
+}

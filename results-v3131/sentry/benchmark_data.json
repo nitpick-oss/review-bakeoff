@@ -1,0 +1,168 @@
+{
+  "https://github.com/getsentry/sentry/pull/67876": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "Null reference if github_authenticated_user state is missing",
+        "severity": "Medium"
+      },
+      {
+        "category": "security",
+        "comment": "OAuth state uses pipeline.signature (static) instead of a per-request random value",
+        "severity": "Medium"
+      },
+      {
+        "category": "bug",
+        "comment": "The code attempts to access integration.metadata[sender][login] without checking for the existence of the sender key. This causes a KeyError for integrations where the sender metadata was not set during creation",
+        "severity": "High"
+      }
+    ],
+    "pr_title": "GitHub OAuth Security Enhancement",
+    "reviews": [
+      {
+        "review_comments": [],
+        "seconds": 3.8,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "test_installation_not_found no longer exercises the 404 path\nThe test asserts only the default `error()` message, which every failure path in the new view returns. A regression in the installation lookup still passes because the 404-specific path is no longer distinguished.",
+            "line": 392,
+            "path": "tests/sentry/integrations/github/test_integration.py"
+          }
+        ],
+        "seconds": 108.7,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "OAuth state is the static pipeline signature, not a per-request nonce\n`pipeline.signature` is `md5_text(*pipe_ids)` over the pipeline view class names, so it is identical for every GitHub install and known to anyone who reads this code. The only CSRF check on the OAuth callback is `request.GET.get(\"state\") != pipeline.signature`, which an attacker can satisfy by crafting a callback URL with their own authorization `code` and `installation_id`. A victim with an in-progress pipeline session then completes the flow and links the attacker's GitHub installation to the victim's Sentry organization.",
+            "line": 402,
+            "path": "src/sentry/integrations/github/integration.py"
+          },
+          {
+            "body": "KeyError when integration metadata has no sender\n`build_integration` only writes `metadata[\"sender\"]` when `state.get(\"sender\")` is set, and the pipeline never binds a sender, so any integration created through the normal install flow (or before the sender field existed) has no `sender` key. Reaching this branch, which happens whenever the `Integration` row exists but no `OrganizationIntegration` does, raises `KeyError` and returns a 500 instead of the failure page. `installation.py` already guards `if \"sender\" not in integration.metadata`, confirming the key is optional.",
+            "line": 503,
+            "path": "src/sentry/integrations/github/integration.py"
+          },
+          {
+            "body": "test_installation_not_found no longer exercises the 404 path\nThe second request uses state `ddd023d87a913d5226e2a882c4c4cc05`, which does not match the pipeline signature, so `OAuthLoginView` returns the invalid-state error before `build_integration` ever calls the stubbed 404 endpoint. The assertion was changed from `The GitHub installation could not be found.` to `Invalid installation request.`, so the 404 handling this test is named for is now untested.",
+            "line": 396,
+            "path": "tests/sentry/integrations/github/test_integration.py"
+          }
+        ],
+        "seconds": 93.3,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/getsentry/sentry/pull/67876"
+  },
+  "https://github.com/getsentry/sentry/pull/93824": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "In the SpanFlusher flush loop, metric tags inconsistently use 'shard' (e.g., in spans.buffer.flusher.produce and spans.buffer.segment_size_bytes) and 'shards' (in spans.buffer.flusher.wait_produce) for the same shard identifier value. This prevents correct metric aggregation across flush stages \u2014 dashboards and alerts filtering by tag 'shard' will miss data tagged as 'shards' and vice versa.",
+        "severity": "Medium"
+      },
+      {
+        "category": "test_gap",
+        "comment": "The test_basic function in test_consumer.py uses a monkeypatched time.sleep that returns immediately, but then calls time.sleep(0.1) expecting it to actually wait.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Because flusher processes are created via multiprocessing.get_context('spawn').Process, they are instances of multiprocessing.context.SpawnProcess, which on POSIX is not a subclass of multiprocessing.Process, so this isinstance check will always be false and hung processes won't be killed here.",
+        "severity": "High"
+      },
+      {
+        "category": "test_gap",
+        "comment": "Sleep in test_consumer.py won\u2019t actually wait because time.sleep was monkeypatched above; consider restoring sleep or using a different sync to ensure the flusher has time to process.",
+        "severity": "Medium"
+      },
+      {
+        "category": "concurrency",
+        "comment": "Breaking out of the loop when the deadline has elapsed can skip terminating remaining flusher processes, potentially leaving them running after shutdown; consider ensuring termination is attempted even if the deadline is exceeded.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "Span Buffer Multiprocess Enhancement with Health Monitoring",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Zero max_processes causes ZeroDivisionError in shard mapping\nWhen max_processes is 0, num_processes becomes 0 and the loop at line 65 computes i % self.num_processes, raising ZeroDivisionError during construction. The CLI option accepts any int, so --flusher-processes 0 crashes the consumer at startup.",
+            "line": 51,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "Restarted process replaces entry without terminating old thread\nFor the threading path (produce_to_pipe set), the kill block is skipped because the object is a Thread, and _create_process_for_shards overwrites self.processes[process_index] with a new thread. The old thread is never joined or stopped, so repeated restarts leak threads that keep polling Redis.",
+            "line": 259,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "join terminates processes only after the deadline loop exits\nThe terminate call is inside the per-process loop after the while wait, so if the deadline expires on the first process the loop breaks at line 341 and remaining processes are never terminated. Those processes keep running after join returns, leaking workers on shutdown.",
+            "line": 343,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          }
+        ],
+        "seconds": 4.5,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Non-positive flusher_processes is not validated\n`--flusher-processes` accepts any int, so a negative value yields an empty process map and no flusher starts, leaving spans to accumulate in Redis without backpressure. An explicit zero is silently treated as unset by the `or` fallback, so the operator's setting is ignored instead of rejected.",
+            "line": 51,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "Processes after the join deadline are left running\n`join` waits on each process against one shared deadline and breaks once it passes, so processes later in the loop are never terminated. Those daemons keep flushing and producing to Kafka after the consumer has shut down.",
+            "line": 343,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "Test sleep is monkeypatched to a no-op\n`time.sleep` is monkeypatched to a no-op at line 15, so the added sleep returns immediately and gives the flusher thread no time to observe the drift change. The test then depends on the thread winning a race against `step.join()`, which is the flakiness the sleep was meant to remove.",
+            "line": 62,
+            "path": "tests/sentry/spans/consumers/process/test_consumer.py"
+          }
+        ],
+        "seconds": 107.1,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "isinstance check against multiprocessing.Process never matches spawn processes\n`self.mp_context` is a spawn context, so `make_process` yields `multiprocessing.context.SpawnProcess`, which is not a subclass of `multiprocessing.Process` (the default context's `ForkProcess` on Linux), so this guard is always false. A hung flusher is therefore never killed before `_create_process_for_shards` spawns its replacement, leaving two processes flushing the same shards and producing duplicate segments to buffered-segments. The same guard at line 346 means `join()` never terminates spawn processes, so shutdown leaves orphaned flusher processes running.",
+            "line": 254,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "join() breaks before terminating remaining flusher processes\nWhen the deadline expires, the loop breaks before calling terminate() on the current and remaining processes. The previous single-process version always terminated its process, so hung flusher processes now survive join() and keep running after shutdown or rebalance.",
+            "line": 341,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "Added sleep is a no-op because time.sleep is monkeypatched\nThe test patches time.sleep to a no-op at the top, so this time.sleep(0.1) does not wait at all. The flusher thread may not have processed the drift change before step.join(), making the test flaky.",
+            "line": 62,
+            "path": "tests/sentry/spans/consumers/process/test_consumer.py"
+          },
+          {
+            "body": "Negative --flusher-processes crashes the consumer with KeyError\n`--flusher-processes` is an unvalidated int, so a negative value makes `num_processes` negative and `process_to_shards_map` empty while the shard loop still runs. `i % -1` is 0 and the lookup raises `KeyError`, crashing the consumer at startup instead of rejecting the argument.",
+            "line": 65,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "wait_produce timer uses \"shards\" tag while siblings use \"shard\"\nThe produce, segment_size_bytes, and flusher_unhealthy metrics all tag the shard dimension as \"shard\", but wait_produce uses \"shards\". Dashboards and alerts keyed on the \"shard\" tag will miss wait_produce latency.",
+            "line": 199,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          }
+        ],
+        "seconds": 210.0,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/getsentry/sentry/pull/93824"
+  }
+}

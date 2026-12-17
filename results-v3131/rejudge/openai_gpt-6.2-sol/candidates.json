@@ -1,0 +1,796 @@
+{
+  "https://github.com/getsentry/sentry/pull/67876": {
+    "mira": [
+      {
+        "text": "The token exchange omits the redirect_uri sent in the authorization request. OAuth 2.0 requires the same URI in both requests, so GitHub may reject the exchange with redirect_uri_mismatch.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick": [
+      {
+        "text": "test_installation_not_found asserts only the default error message shared by all failure paths, so it can pass even if an installation lookup failure no longer triggers the 404 path.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-deep": [
+      {
+        "text": "The GitHub OAuth callback uses a static, predictable pipeline signature as its state value instead of a per-request nonce, allowing an unauthorized GitHub installation to be linked to a victim's Sentry organization.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "When an Integration exists without a corresponding OrganizationIntegration, the code reads the optional metadata['sender'] key without checking whether it exists, causing a KeyError and an HTTP 500 instead of the failure page.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "test_installation_not_found supplies an invalid OAuth state and asserts the resulting state error, so it never reaches the stubbed GitHub 404 endpoint or verifies installation-not-found handling.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/getsentry/sentry/pull/93824": {
+    "mira": [
+      {
+        "text": "The hang-recovery path checks for multiprocessing.Process, which excludes SpawnProcess, so it skips kill() and starts a replacement while the original flusher is still running. Both processes can flush the same shards and produce duplicate Kafka segments.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "join() uses the same multiprocessing.Process type check, so it skips terminate() for SpawnProcess flushers.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The spans.buffer.flusher.wait_produce timer uses the tag key \"shards\" instead of \"shard\", making shard-based grouping inconsistent across flusher metrics.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-fast": [
+      {
+        "text": "The CLI accepts --flusher-processes 0, causing shard mapping to divide by zero and crash the consumer at startup.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "When produce_to_pipe is set, restarting a worker replaces its thread without stopping or joining the old one, leaving it polling Redis.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "If the deadline expires while join waits for a worker, it exits the loop before terminating the remaining workers, leaving them running after shutdown.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick": [
+      {
+        "text": "`--flusher-processes` accepts negative values, resulting in no flusher processes and allowing spans to accumulate in Redis without backpressure.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "`--flusher-processes=0` is silently treated as unset by the `or` fallback instead of being rejected.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Once the shared `join` deadline expires, the loop exits without terminating the remaining processes, allowing them to continue producing to Kafka after the consumer shuts down.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The test monkeypatches `time.sleep` to a no-op, so the added delay does not give the flusher thread time to observe the drift change and the test still races against `step.join()`.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-deep": [
+      {
+        "text": "The replacement guard checks spawn-context processes against multiprocessing.Process, so it never kills a hung flusher before spawning a replacement, allowing both processes to produce duplicate segments for the same shards.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The isinstance guard in join() does not recognize spawn-context processes, so shutdown can leave orphaned flushers running.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "When the deadline expires, join() breaks before terminating the current and remaining flushers, allowing them to survive shutdown or rebalance.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The test monkeypatches time.sleep to a no-op, so the added sleep does not give the flusher thread time to process the drift change before step.join(), making the test flaky.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Negative --flusher-processes values are not rejected, leaving the process-to-shards map empty and causing a startup KeyError during shard assignment.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The wait_produce timer uses the tag \"shards\" instead of \"shard\", so dashboards and alerts keyed on \"shard\" miss its latency data.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/grafana/grafana/pull/103633": {
+    "mira": [
+      {
+        "text": "userPermDenialCacheKey joins name and parent with an unescaped underscore, so distinct resource identifiers can produce the same cache key and cause a cached denial to be incorrectly applied to another resource until the entry expires.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-fast": [
+      {
+        "text": "The denial cache key omits group and resource type, so a denial for one resource can incorrectly block access to a different resource with the same name and action.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The denial cache key omits identity type, so callers with empty UIDs, such as anonymous and service-account callers, can incorrectly reuse each other's denials.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "When a cached permission map lacks the requested resource, Check re-queries the database and repopulates the cache instead of using the cached result, adding a database round trip to each such check.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Permission grants do not invalidate cached denials, so Check can continue rejecting newly authorized requests until the denial entry expires.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick": [
+      {
+        "text": "When checkPermission denies a request using a cached scope map, it re-queries the permission store and rewrites the same cache entry instead of returning the cached denial.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "A denied permission check on a cache hit increments permissionCacheUsage twice for a single request.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The in-process authz client uses NoopCache instead of the 30-second local cache, so every Check and List call reaches the RBAC service in the default non-cloud mode.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "List treats the TypeRenderService cache bypass as a cache miss, so every renderer list request records a miss and falls back to getIdentityPermissions.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "List counts GetUserIdentifiers store errors as cache misses, making transient lookup failures indistinguishable from genuine misses in the metric.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-deep": [
+      {
+        "text": "The denial cache key joins name and parent with an underscore, so underscores in either field can cause distinct resources to share a key and incorrectly inherit a denial for the 30-second TTL.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The denial cache key omits identity type, so anonymous and render-service identities that share userUID \"0\" can share a cached denial, incorrectly blocking an otherwise authorized render-service request.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "A cached permission map that denies access is counted as a cache miss, causing the permission cache metric to undercount hits and overcount misses.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/grafana/grafana/pull/79265": {
+    "mira": [
+      {
+        "text": "The Wire provider set in pkg/server/wire.go still registers ProvideAnonDBStore but has no provider for its new deviceLimit int64 parameter, so injector generation fails.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The existing generated injector calls ProvideAnonDBStore(db) without the new deviceLimit argument, so it no longer compiles.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The device count check and insert are not atomic, so concurrent requests can both pass the check and exceed AnonymousDeviceLimit.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "tagDeviceUI caches a device before CreateOrUpdateDevice succeeds, so an over-limit device is denied on its first request but can authenticate on subsequent requests while the cache entry is valid.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "anonymousDeviceLimit is inferred as undefined rather than number | undefined, so TypeScript rejects numeric assignments and comparisons.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-fast": [
+      {
+        "text": "updateDevice treats any zero-row update as ErrDeviceLimitReached, even when no row matches because the device is new, expired, or has an updated_at value outside the allowed window. This causes the caller to reject the request for the wrong reason.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick": [
+      {
+        "text": "The device limit check and insert are not atomic, so concurrent requests can both pass the check and insert devices beyond the configured limit.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "TagDevice runs synchronously during anonymous authentication, making every anonymous request wait for a database round trip and allowing database slowness or outages to delay or fail authentication.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-deep": [
+      {
+        "text": "The Wire set in pkg/server/wire.go has no provider for the new int64 parameter required by anonstore.ProvideAnonDBStore, so Wire generation fails and the server cannot build.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "tagDeviceUI caches the device key before CreateOrUpdateDevice succeeds and leaves it cached after rejection, allowing subsequent anonymous requests from the rejected device to bypass the limit for the 29-minute cache TTL.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "CreateOrUpdateDevice counts devices and inserts them in separate statements without a transaction or lock, so concurrent requests can each see a count below the limit and collectively exceed it.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/calcom/cal.com/pull/10600": {
+    "nitpick-fast": [
+      {
+        "text": "The lost-access toggle lacks type=\"button\", so switching to backup-code entry submits the form and triggers handleDisable with the current values.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "handleSetup calls formatBackupCode before the const is initialized, causing a ReferenceError that prevents 2FA setup from reaching the QR code step.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The 2FA disable endpoint does not catch backup-code decryption or JSON parsing errors, so corrupt or wrongly encrypted data returns HTTP 500 instead of HTTP 400.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The login authorize handler does not catch backup-code decryption or JSON parsing errors, so corrupt or wrongly encrypted data blocks login with HTTP 500 instead of a recoverable error.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick": [
+      {
+        "text": "The disable handler calls replaceAll on a truthy non-string backupCode, returning HTTP 500 instead of IncorrectBackupCode.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The authorize function calls replaceAll on a non-string backupCode, producing an internal error instead of IncorrectBackupCode.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The login path does not report backup codes as missing when all codes have been used.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Used backup codes leave null entries in the stored array that are never pruned.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The clipboard write promise is neither awaited nor caught, so a failed write causes an unhandled rejection.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The success toast appears even when the clipboard write fails.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Backup codes are generated with only 40 bits of entropy.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Backup codes are encrypted rather than hashed, so anyone with both the stored ciphertext and the encryption key can recover usable codes.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-deep": [
+      {
+        "text": "The backup-code login branch can skip password verification when a TOTP code is also supplied, allowing a backup code to act as the only authentication factor.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Closing the 2FA setup dialog with Escape or an outside click skips onEnable(), so viewer.me is not invalidated and the switch remains unchecked after 2FA is enabled.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Closing the 2FA setup dialog with Escape or an outside click skips resetState(), so reopening it resumes at the backup-codes step.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Non-atomic backup-code consumption allows concurrent logins to redeem the same one-time code.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Concurrent redemptions of different backup codes can overwrite each other's updates and restore a consumed code.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The backup-code object URL is not revoked on unmount, leaving the blob and its sensitive contents alive after the dialog closes.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The clipboard write is not awaited or handled, so a failed copy produces an unhandled rejection and still shows a success toast.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Setting tabIndex={-1} on the password visibility toggle removes it from the tab order, making it inaccessible to keyboard-only users.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/calcom/cal.com/pull/8087": {
+    "mira": [
+      {
+        "text": "The async forEach callbacks discard their promises, so rejections from getCalendar (including dynamic import failures), deleteEvent, or deleteMeeting can go unhandled instead of being caught and logged by the surrounding try/catch.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The reschedule flow does not wait for the old calendar or video event to be deleted before sending the reschedule email or building the new event, so cleanup can finish late or leave the old external event in place.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-fast": [
+      {
+        "text": "The reschedule handler uses an async forEach callback without awaiting its promises, so it can return success before calendar updates and video-reference deletions finish.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Rejections from getCalendar or deleteEvent bypass the handler's try/catch because forEach discards the callback promises, leaving unhandled rejections and allowing rescheduling to report success even if the old calendar event was not deleted.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick": [
+      {
+        "text": "The recurring-booking branch uses an async forEach callback, so Promise.all runs before calendar deletion promises are added to apiDeletes. The response can be sent before those deletions finish, and they may be lost when the request ends.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Async forEach discards callback promises, so rejections from getCalendar or deleteEvent bypass the surrounding try/catch and go unhandled instead of being logged. The same pattern appears in packages/app-store/wipemycalother/lib/reschedule.ts and packages/trpc/server/routers/viewer/bookings.tsx.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-deep": [
+      {
+        "text": "Rejections from getCalendar or deleteEvent inside the async forEach callback bypass the try/catch at line 135 and become unhandled.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "sendRequestRescheduleEmail runs before the calendar deletions finish because forEach does not await its async callbacks.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "At line 652, Promise.all can read apiDeletes before the async forEach callbacks populate it, allowing the recurring-event handler to return before external calendar deletions finish.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Rejections inside the recurring-event deletion callbacks are unhandled instead of being reported by the handler.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The requestReschedule mutation resolves before calendar deletion finishes, so the old event can remain on the user's calendar after the request is acknowledged.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/keycloak/keycloak/pull/33832": {
+    "mira": [
+      {
+        "text": "Adding order() to the public CryptoProvider SPI without a default implementation breaks compilation for existing external providers that do not implement it.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Lines 114\u2013115 create and write to ASN1Encoder instances whose results are discarded, duplicating work already done by the return statement.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-fast": [
+      {
+        "text": "readSequence treats the indefinite-length marker (-1) as an empty sequence, silently discarding the contents.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "readInteger interprets high-bit-set content bytes as a negative BigInteger instead of an unsigned ECDSA component, producing an incorrect value in asn1derToConcatenatedRS.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Converting raw ECDSA r and s values with the signed BigInteger constructor can encode high-bit-set values as negative DER INTEGERs, causing signature verification to fail.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "FIPS1402Provider and DefaultCryptoProvider both have order 200, so classpath-dependent ServiceLoader ordering can silently select the non-FIPS provider instead of failing fast.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "readNext adds already-consumed header bytes to the content length, causing it to overread and corrupt readSequence's remaining-length accounting.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "getBouncyCastleProvider returns the default KeyStore provider instead of BouncyCastle, so lookups for BouncyCastle-specific algorithms can fail.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick": [
+      {
+        "text": "AuthzClient.create() silently uses the already-initialized process-wide CryptoProvider instead of AuthzClientCryptoProvider because CryptoIntegration.init() is first-call-wins.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "readSequence() does not verify that its children exactly fill the declared sequence length, so it can accept malformed input and consume bytes from the next element.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "getBouncyCastleProvider() returns the default KeyStore provider rather than BouncyCastle, violating its contract and causing lookups for BouncyCastle algorithms to fail.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The ECDSA conversion test checks only round-trip equality, so it can pass even when the encoder produces incorrect DER.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The ECDSA encoder can encode signature components as negative DER INTEGERs instead of positive integers.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-deep": [
+      {
+        "text": "getBouncyCastleProvider returns the JVM's default KeyStore provider instead of BouncyCastle, causing calls that use BouncyIntegration.PROVIDER to select the wrong provider or throw NoSuchProviderException.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Two ASN1Encoder instances each encode an integer and are then discarded, doing unnecessary work before writeDerSeq performs the actual encoding.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1": {
+    "mira": [
+      {
+        "text": "The new `OptimizedImage.downsize` definition replaces the old one because Ruby does not support method overloading. The five-argument call in `app/jobs/regular/resize_emoji.rb:14` now raises `ArgumentError` because the replacement accepts only three or four arguments.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "`validateUploadedFile` applies a hardcoded 10 MB limit to attachments instead of using `max_attachment_size_kb`, so attachments above the configured limit but within 10 MB pass client validation and are then rejected by the server.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The API download path uses a hardcoded 10 MB ceiling instead of `max_image_size_kb`, allowing authenticated clients to make the server fetch files above the administrator-configured image limit, even when that limit is zero.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The API only attempts size reduction for filenames recognized as images, and `Upload.create_for` does not enforce a configured file-size limit, so non-image uploads can be stored up to 10 MB without reduction or a configured-limit check.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The higher API download ceiling exposes ImageMagick to more potential decompression bombs by allowing it to decode images with enormous pixel dimensions that the previous configured byte limit would have rejected.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-fast": [
+      {
+        "text": "The OptimizedImage.downsize call passes \"80%\" as max_width and omits max_height, producing invalid ImageMagick dimensions (\"80%x\"). The file is not reduced, so oversized uploads fail at Upload.create_for.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Client-side upload validation hardcodes a 10 MB limit instead of using the configured per-type limit, so the browser can accept files the server rejects and report the wrong maximum size.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "API URL downloads use a fixed 10 MB cap instead of SiteSetting.max_image_size_kb, allowing remote files larger than the administrator's configured limit to be fetched.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick": [
+      {
+        "text": "The new `downsize` call passes `\"80%\"`, which the original width/height implementation would turn into `-resize 80%x\\>` instead of a percentage resize.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The later `downsize` definition shadows the width/height implementation, so existing calls such as `downsize(path, path, 100, 100)` silently ignore the height and generate `-resize 100\\>` instead of `-resize 100x100\\>`.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The client-side upload check ignores `max_image_size_kb` and `max_attachment_size_kb`, allowing files above a site's lower configured limit to pass client validation and fail only after upload.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The client-side upload alert always reports a 10240 KB limit instead of the configured limit.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The API URL download path hardcodes a 10 MB cap instead of using `SiteSetting.max_image_size_kb`, allowing downloads above a site's lower configured limit.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The API's post-download downsizing applies only to images, so non-image attachments can be stored above the configured limit.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-deep": [
+      {
+        "text": "The new four-argument `OptimizedImage.downsize` definition replaces the five-argument version, causing `ResizeEmoji` to raise `ArgumentError` when it passes five arguments.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "Client-side upload validation uses a fixed 10 MB limit instead of `max_image_size_kb` and `max_attachment_size_kb`, so it can accept files the server rejects and display the wrong limit.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "API uploads from remote URLs use a fixed 10 MB download cap instead of `max_image_size_kb`, allowing downloads to exceed the configured limit before upload validation rejects them.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "When `allow_animated_thumbnails` is disabled, downsizing an oversized animated GIF keeps only its first frame and stores that static image as the original upload.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The HTTP 413 `file_too_large` alert reports a fixed 10240 KB limit instead of the configured `max_image_size_kb`.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2": {
+    "mira": [
+      {
+        "text": "The unsubscribe page renders the user-controlled topic title as unescaped HTML, creating a stored XSS vulnerability.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The unsubscribe action calls `tu.notification_level` without checking whether `TopicUser.find_by` returned nil, causing a 500 when the user has no record for the topic.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The unsubscribe action compares a nullable `notification_level` with `regular` without handling nil, causing a 500 even when the `TopicUser` record exists.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The top-level `topicUnsubscribe` route expects `templates/topic-unsubscribe.hbs`, but the template is at `templates/topic/unsubscribe.hbs`, so the unsubscribe page cannot render.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-fast": [
+      {
+        "text": "Unsubscribing from a topic the user has never visited returns HTTP 500 because `TopicUser.find_by` returns `nil` and the handler calls `notification_level` on it.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick": [
+      {
+        "text": "The emailed unsubscribe link returns HTTP 500 for users without a TopicUser row because it calls notification_level on the nil result of find_by.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ],
+    "nitpick-deep": [
+      {
+        "text": "The unsubscribe action dereferences `tu.notification_level` without checking whether `TopicUser.find_by` returned nil, causing a `NoMethodError` and HTTP 500 when no matching row exists.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      },
+      {
+        "text": "The unsubscribe action changes `TopicUser.notification_level` on a GET request, which Rails does not check for a CSRF token. Skipping `check_xhr` also removes the XHR requirement, leaving notification settings vulnerable to unauthorized cross-site changes.",
+        "path": null,
+        "line": null,
+        "source": "extracted"
+      }
+    ]
+  }
+}

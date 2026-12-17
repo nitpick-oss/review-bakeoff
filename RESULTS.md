@@ -123,3 +123,57 @@ requests, seed 1.
   one run, one model snapshot.
 
 Raw outputs: `results-deep-run/rejudge/`.
+
+# Third run: nitpick v3.13.1 (`fast-review`, `review`, `deep-review`) against Mira
+
+All three nitpick modes (`nitpick fast-review`, `nitpick review`, `nitpick deep-review`) from `v3.13.1` were run across
+all 10 pull requests with `deepseek/deepseek-flash-latest` through the same gateway, then scored alongside the Mira
+baseline from the second run on the 9 shared pull requests (33 golden comments). Extraction, dedup and three judge
+passes were run through OpenRouter with `openai/gpt-6.1-terra` and `openai/gpt-6.2-sol` (0 judge errors).
+
+**Point estimates put `nitpick-deep` ahead of Mira by 9.3 to 12.2 F1 points, but both 95% two-sided bootstrap intervals
+still cross zero slightly on 9 pull requests.**
+
+## Numbers (9 shared pull requests, 33 golden comments)
+
+Mean across 3 judge passes. Gap = tool minus Mira, resampling pull requests 10,000 times (seed 1).
+
+### `openai/gpt-6.1-terra`
+
+| Tool | F1 (95% CI) | precision | recall | TP / candidates | Gap vs Mira (95% CI) | Tool ahead |
+|---|---|---|---|---|---|---|
+| `nitpick-deep` | 52.2 (40.0 to 65.9) | 50.0 | 54.5 | 18.0 / 36.0 | +12.2 (-1.6 to +26.7) | 95.5% |
+| `mira` | 40.0 (26.7 to 50.8) | 50.0 | 33.3 | 11.0 / 22.0 | — | — |
+| `nitpick` | 32.3 (16.2 to 49.4) | 33.3 | 31.3 | 10.3 / 31.0 | -7.7 (-20.3 to +6.8) | 14.8% |
+| `nitpick-fast` | 23.8 (12.9 to 37.3) | 29.0 | 20.2 | 6.7 / 23.0 | -16.2 (-27.8 to -2.2) | 1.2% |
+
+### `openai/gpt-6.2-sol`
+
+| Tool | F1 (95% CI) | precision | recall | TP / candidates | Gap vs Mira (95% CI) | Tool ahead |
+|---|---|---|---|---|---|---|
+| `nitpick-deep` | 52.2 (39.5 to 66.7) | 50.0 | 54.5 | 18.0 / 36.0 | +9.3 (-8.1 to +25.4) | 85.3% |
+| `mira` | 42.9 (28.1 to 57.7) | 52.2 | 36.4 | 12.0 / 23.0 | — | — |
+| `nitpick` | 29.5 (14.4 to 45.9) | 29.7 | 29.3 | 9.7 / 32.7 | -13.4 (-27.0 to +0.7) | 3.1% |
+| `nitpick-fast` | 25.0 (11.8 to 39.0) | 30.4 | 21.2 | 7.0 / 23.0 | -17.9 (-30.0 to -5.8) | 0.3% |
+
+## Notes
+
+- **Completion:** all three nitpick modes finished 10 of 10 pull requests (30/30, 0 failures), including `keycloak#32918`
+  where Mira produced no JSON (left out of the 9-PR comparison).
+- **Shape change for `nitpick-deep`:** compared to the second run (`v3.8`), `nitpick-deep` rose from 35.1 / 36.8 F1 to
+  52.2 / 52.2 F1 (+17.1 on Terra, +15.4 on Sol). Precision rose from 31.7–32.6% to 50.0% (matching Mira) while recall
+  rose from 39.4–42.4% to 54.5% (18 of 33 golden comments, up from 13–14), with fewer candidates (36 against 41–43).
+- **Per pull request:** on both judges, `nitpick-deep` scored higher than Mira on 5 pull requests, tied on 2, and scored
+  lower on 2 (hitting 5/5 golden comments on `sentry#93824` and 2 each on `cal.com#10600` and `sentry#67876` where Mira
+  scored 0).
+- **Judge stability:** `nitpick-deep` and `mira` were identical across all three passes on both judges (52.2 and 40.0 /
+  42.9). Mira's point estimates shifted slightly from the second run's re-judge (41.5 / 42.1 to 40.0 / 42.9) because
+  `step2` extraction and `step2.5` dedup were rerun fresh on the same Mira comments.
+- **Latency (median):** `nitpick-fast` 4.4 s (10 PRs; 4.3 s on 9 shared), `mira` 83.8 s (9 shared), `nitpick-deep`
+  116.7 s (10 PRs; 114.0 s on 9 shared, down from 280 s in the second run), `nitpick` 122.8 s (10 PRs; 130.6 s on 9
+  shared).
+- **Limits:** Mira was not rerun in this invocation (the second run's outputs were reused alongside the fresh `v3.13.1`
+  runs), the corpus is still 9 shared pull requests and one run per mode, and both `nitpick-deep` gap intervals still
+  include zero.
+
+Raw outputs: `results-v3131/` and `results-v3131/rejudge/`.

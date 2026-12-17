@@ -1,0 +1,169 @@
+{
+  "https://github.com/grafana/grafana/pull/103633": {
+    "golden_comments": [
+      {
+        "category": "security",
+        "comment": "The Check operation exhibits asymmetric cache trust logic: cached permission grants are trusted and returned immediately, but cached denials from the same permission cache are ignored, leading to a fresh database lookup. This allows stale cached grants to provide access to revoked resources, posing a security risk. ",
+        "severity": "High"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "The test comment says the cached permissions 'allow access', but the map stores false for dashboards:uid:dash1, so checkPermission will still treat this scope as not allowed.",
+        "severity": "Low"
+      },
+      {
+        "category": "data",
+        "comment": "The cache key construction in `userPermDenialCacheKey` uses simple string concatenation with underscores, which can lead to ambiguous keys and collision risks when any component contains underscores or is empty. This could result in incorrect denial cache hits, affecting user permissions.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "AuthZService: improve authz caching",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "Denial cache key omits identity type and group/resource\nThe denial key is built from namespace, user UID, action, name and parent folder only, so a denial for one resource type (for example a dashboard named \"dash1\") is reused for a different resource type with the same name and action, and for anonymous or service-account callers whose UID is empty. A later Check for a different resource or identity that should be allowed returns Allowed:false for the cache TTL.",
+            "line": 116,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "Cached permission miss falls through to full DB fetch on every Check\nWhen getCachedIdentityPermissions returns a cached permission map that does not contain the requested resource, Check falls through to getIdentityPermissions, which re-queries the store and re-populates the cache on every request for a resource the user cannot access. This defeats the cache for all denied checks and adds a database round trip per request.",
+            "line": 123,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "Denials cached without invalidation on permission changes\nEvery negative Check result is written to permDenialCache for shortCacheTTL, and the cache is checked before the permission cache and before the database. A user granted access (for example by adding a team or role) continues to be denied until the denial entry expires, even though the permission cache would already reflect the new grant.",
+            "line": 153,
+            "path": "pkg/services/authz/rbac/service.go"
+          }
+        ],
+        "seconds": 4.3,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Negative permission cache hit falls through to database\nWhen the permission cache holds a scope map that does not grant the requested resource, checkPermission returns false and the code re-queries the store and re-sets the same entry. Every denied check on a cached user hits the database, the case the denial cache was added to avoid, and permissionCacheUsage is incremented twice for one request.",
+            "line": 131,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "In-process authz client loses its client-side cache\nThe in-process client now uses NoopCache instead of newRBACClient's 30s local cache, so every Check and List through the inproc channel reaches the RBAC service and its database. The service's permCache absorbs some of this, but the client-side cache layer is gone for the default non-cloud mode.",
+            "line": 241,
+            "path": "pkg/services/authz/rbac.go"
+          },
+          {
+            "body": "List treats all permission cache errors as misses\ngetCachedIdentityPermissions returns a non-nil error for TypeRenderService and for any store failure in GetUserIdentifiers, and List treats every non-nil error as a cache miss. A renderer list request therefore always reports a miss and re-enters getIdentityPermissions, and a transient identifier lookup failure is indistinguishable from a miss in the metric.",
+            "line": 181,
+            "path": "pkg/services/authz/rbac/service.go"
+          }
+        ],
+        "seconds": 215.5,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Denial cache key collides when name or parent contains underscore\nThe key concatenates `name` and `parent` with `_`, so a request for name `a_b` in folder `c` produces the same key as name `a` in folder `b_c`. A denial cached for one resource then denies the other for the 30s TTL.",
+            "line": 31,
+            "path": "pkg/services/authz/rbac/cache.go"
+          },
+          {
+            "body": "Denial cache key omits identity type, colliding anonymous and render-service entries\nAnonymous and render-service subjects both resolve to userUID \"0\" (see pkg/services/authn/clients/render.go and pkg/services/user/identity.go), so userPermDenialCacheKey produces the same key for both identity types. A denial cached for an anonymous request then short-circuits render-service checks for the same action, name and parent, denying a privileged identity that getRendererPermissions would allow (wildcard read).",
+            "line": 116,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "Cache hit that denies is counted as a cache miss\nWhen `getCachedIdentityPermissions` returns a cached map and `checkPermission` returns false, control falls through to this line and increments `permission_cache_usage{cache_hit=\"false\"}`. The `cache_hit=\"true\"` counter is only incremented on the allow path, so the metric under-reports hits and over-reports misses.",
+            "line": 137,
+            "path": "pkg/services/authz/rbac/service.go"
+          }
+        ],
+        "seconds": 206.4,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/grafana/grafana/pull/103633"
+  },
+  "https://github.com/grafana/grafana/pull/79265": {
+    "golden_comments": [
+      {
+        "category": "concurrency",
+        "comment": "Race condition: Multiple concurrent requests could pass the device count check simultaneously and create devices beyond the limit. Consider using a database transaction or lock.",
+        "severity": "High"
+      },
+      {
+        "category": "bug",
+        "comment": "Anonymous authentication now fails entirely if anonDeviceService.TagDevice returns ErrDeviceLimitReached. Previously, device tagging was asynchronous and non-blocking. This change prevents anonymous users from authenticating when the device limit is reached.",
+        "severity": "Medium"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "The updateDevice function returns ErrDeviceLimitReached when rowsAffected == 0, but zero affected rows means the device doesn't exist or falls outside the time window, not that a limit was reached.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Time window calculation inconsistency: Using device.UpdatedAt.UTC().Add(-anonymousDeviceExpiration) as the lower bound but device.UpdatedAt as the current time may not match the intended logic. Consider using time.Now().UTC() consistently.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "The `tagDeviceUI` function populates the local cache with the device ID before the `CreateOrUpdateDevice` call. If `ErrDeviceLimitReached` is returned, the cache entry remains set, allowing subsequent requests to bypass the device limit until the cache expires after 29 minutes.",
+        "severity": "High"
+      }
+    ],
+    "pr_title": "Anonymous: Add configurable device limit",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "updateDevice reports device limit reached when no row matches\nWhen the device limit is reached, CreateOrUpdateDevice calls updateDevice, which returns ErrDeviceLimitReached whenever rowsAffected is 0. A device that is new, expired, or has an updated_at outside the window also yields 0 rows, so the error is returned for reasons unrelated to the limit and the caller rejects the request.",
+            "line": 95,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          }
+        ],
+        "seconds": 3.4,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Device limit check is a non-atomic check-then-act\nThe limit check and insert are separate statements outside a transaction, so two concurrent requests for new devices can both read a count below the limit and both insert. The configured device limit is therefore not enforced under concurrent load.",
+            "line": 115,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          },
+          {
+            "body": "Device tagging moved onto synchronous auth path\nTagDevice now runs synchronously during authentication, so every anonymous request waits on a database round trip before the identity is returned. A slow or unavailable database now blocks or fails anonymous authentication for all requests, where the previous goroutine isolated that work.",
+            "line": 44,
+            "path": "pkg/services/anonymous/anonimpl/client.go"
+          }
+        ],
+        "seconds": 225.2,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Wire has no provider for the new int64 parameter\n`anonstore.ProvideAnonDBStore` is registered in `pkg/server/wire.go` and now requires an `int64`, but no provider or `wire.Value` for `int64` exists in the wire set, so `wire` generation fails with \"no provider found for int64\" and the server cannot be built. Passing the limit through `*setting.Cfg` (as `ProvideAnonymousDeviceService` already does) avoids the untyped primitive dependency.",
+            "line": 52,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          },
+          {
+            "body": "Device limit bypassed for the local cache TTL after rejection\n`tagDeviceUI` writes the device key into `localCache` before calling `CreateOrUpdateDevice`, and the new `return err` leaves that entry in place when the store rejects the device. Every subsequent anonymous request from that device within the 29 minute cache window returns `nil` from `tagDeviceUI`, so `Authenticate` succeeds and the device limit is not enforced.",
+            "line": 147,
+            "path": "pkg/services/anonymous/anonimpl/impl.go"
+          },
+          {
+            "body": "Device limit check is a count-then-insert race\nCreateOrUpdateDevice counts devices and then inserts in a separate statement with no transaction or lock, so concurrent requests from new devices all observe count < limit and all insert. The anonymous device limit can be exceeded by issuing parallel requests with distinct device IDs.",
+            "line": 110,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          }
+        ],
+        "seconds": 114.0,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/grafana/grafana/pull/79265"
+  }
+}

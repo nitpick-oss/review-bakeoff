@@ -1,0 +1,968 @@
+{
+  "https://github.com/getsentry/sentry/pull/67876": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "Null reference if github_authenticated_user state is missing",
+        "severity": "Medium"
+      },
+      {
+        "category": "security",
+        "comment": "OAuth state uses pipeline.signature (static) instead of a per-request random value",
+        "severity": "Medium"
+      },
+      {
+        "category": "bug",
+        "comment": "The code attempts to access integration.metadata[sender][login] without checking for the existence of the sender key. This causes a KeyError for integrations where the sender metadata was not set during creation",
+        "severity": "High"
+      }
+    ],
+    "pr_title": "GitHub OAuth Security Enhancement",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "The authorize redirect includes a `redirect_uri` parameter (`?client_id=...&state=...&redirect_uri=...`), but the token exchange `data` does not. Per the OAuth 2.0 spec, if `redirect_uri` was included in the authorization request it must be included identically in the token exchange. `OAuth2CallbackView.exchange_token` (which this block says it mirrors) passes `redirect_uri` into `get_token_params`; omitting it here is an inconsistency that can cause GitHub to reject the exchange (`redirect_uri_mismatch`). Add the same `absolute_uri(reverse(\"sentry-extension-setup\", kwargs={\"provider_id\": \"github\"}))` used in the authorize step.",
+            "line": 418,
+            "path": "src/sentry/integrations/github/integration.py"
+          }
+        ],
+        "seconds": 83.8,
+        "tool": "mira"
+      },
+      {
+        "review_comments": [],
+        "seconds": 3.8,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "test_installation_not_found no longer exercises the 404 path\nThe test asserts only the default `error()` message, which every failure path in the new view returns. A regression in the installation lookup still passes because the 404-specific path is no longer distinguished.",
+            "line": 392,
+            "path": "tests/sentry/integrations/github/test_integration.py"
+          }
+        ],
+        "seconds": 108.7,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "OAuth state is the static pipeline signature, not a per-request nonce\n`pipeline.signature` is `md5_text(*pipe_ids)` over the pipeline view class names, so it is identical for every GitHub install and known to anyone who reads this code. The only CSRF check on the OAuth callback is `request.GET.get(\"state\") != pipeline.signature`, which an attacker can satisfy by crafting a callback URL with their own authorization `code` and `installation_id`. A victim with an in-progress pipeline session then completes the flow and links the attacker's GitHub installation to the victim's Sentry organization.",
+            "line": 402,
+            "path": "src/sentry/integrations/github/integration.py"
+          },
+          {
+            "body": "KeyError when integration metadata has no sender\n`build_integration` only writes `metadata[\"sender\"]` when `state.get(\"sender\")` is set, and the pipeline never binds a sender, so any integration created through the normal install flow (or before the sender field existed) has no `sender` key. Reaching this branch, which happens whenever the `Integration` row exists but no `OrganizationIntegration` does, raises `KeyError` and returns a 500 instead of the failure page. `installation.py` already guards `if \"sender\" not in integration.metadata`, confirming the key is optional.",
+            "line": 503,
+            "path": "src/sentry/integrations/github/integration.py"
+          },
+          {
+            "body": "test_installation_not_found no longer exercises the 404 path\nThe second request uses state `ddd023d87a913d5226e2a882c4c4cc05`, which does not match the pipeline signature, so `OAuthLoginView` returns the invalid-state error before `build_integration` ever calls the stubbed 404 endpoint. The assertion was changed from `The GitHub installation could not be found.` to `Invalid installation request.`, so the 404 handling this test is named for is now untested.",
+            "line": 396,
+            "path": "tests/sentry/integrations/github/test_integration.py"
+          }
+        ],
+        "seconds": 93.3,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/getsentry/sentry/pull/67876"
+  },
+  "https://github.com/getsentry/sentry/pull/93824": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "In the SpanFlusher flush loop, metric tags inconsistently use 'shard' (e.g., in spans.buffer.flusher.produce and spans.buffer.segment_size_bytes) and 'shards' (in spans.buffer.flusher.wait_produce) for the same shard identifier value. This prevents correct metric aggregation across flush stages \u2014 dashboards and alerts filtering by tag 'shard' will miss data tagged as 'shards' and vice versa.",
+        "severity": "Medium"
+      },
+      {
+        "category": "test_gap",
+        "comment": "The test_basic function in test_consumer.py uses a monkeypatched time.sleep that returns immediately, but then calls time.sleep(0.1) expecting it to actually wait.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Because flusher processes are created via multiprocessing.get_context('spawn').Process, they are instances of multiprocessing.context.SpawnProcess, which on POSIX is not a subclass of multiprocessing.Process, so this isinstance check will always be false and hung processes won't be killed here.",
+        "severity": "High"
+      },
+      {
+        "category": "test_gap",
+        "comment": "Sleep in test_consumer.py won\u2019t actually wait because time.sleep was monkeypatched above; consider restoring sleep or using a different sync to ensure the flusher has time to process.",
+        "severity": "Medium"
+      },
+      {
+        "category": "concurrency",
+        "comment": "Breaking out of the loop when the deadline has elapsed can skip terminating remaining flusher processes, potentially leaving them running after shutdown; consider ensuring termination is attempted even if the deadline is exceeded.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "Span Buffer Multiprocess Enhancement with Health Monitoring",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "`self.mp_context.Process` is the spawn context's `SpawnProcess`, which subclasses `multiprocessing.process.BaseProcess`, not `multiprocessing.Process` (the concrete `context.Process` class). So `isinstance(process, multiprocessing.Process)` evaluates to `False` for the real flusher processes, and `process.kill()` is never called. The previous code called `self.process.kill()` unconditionally (only catching `ValueError`), so this is a regression: on the `\"hang\"` case the old process is still alive when `_create_process_for_shards` starts a replacement, leaving two processes flushing the same shards and risking duplicate segment production to Kafka. The same `isinstance(..., multiprocessing.Process)` guard exists in `join()` (line ~346) and would likewise skip `terminate()`. Guard against the thread case instead of against `multiprocessing.Process`, e.g. `if not isinstance(process, threading.Thread): process.kill()`.",
+            "line": 254,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "The `spans.buffer.flusher.produce` timer (line 185) and `spans.buffer.segment_size_bytes` (line 195) tag this value as `\"shard\"`, but the `spans.buffer.flusher.wait_produce` timer uses `\"shards\"`. Dashboards/alerts grouping on the shard tag won't consistently match across these metrics. Use the same key (`\"shard\"`) everywhere.",
+            "line": 199,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          }
+        ],
+        "seconds": 97.2,
+        "tool": "mira"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Zero max_processes causes ZeroDivisionError in shard mapping\nWhen max_processes is 0, num_processes becomes 0 and the loop at line 65 computes i % self.num_processes, raising ZeroDivisionError during construction. The CLI option accepts any int, so --flusher-processes 0 crashes the consumer at startup.",
+            "line": 51,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "Restarted process replaces entry without terminating old thread\nFor the threading path (produce_to_pipe set), the kill block is skipped because the object is a Thread, and _create_process_for_shards overwrites self.processes[process_index] with a new thread. The old thread is never joined or stopped, so repeated restarts leak threads that keep polling Redis.",
+            "line": 259,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "join terminates processes only after the deadline loop exits\nThe terminate call is inside the per-process loop after the while wait, so if the deadline expires on the first process the loop breaks at line 341 and remaining processes are never terminated. Those processes keep running after join returns, leaking workers on shutdown.",
+            "line": 343,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          }
+        ],
+        "seconds": 4.5,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Non-positive flusher_processes is not validated\n`--flusher-processes` accepts any int, so a negative value yields an empty process map and no flusher starts, leaving spans to accumulate in Redis without backpressure. An explicit zero is silently treated as unset by the `or` fallback, so the operator's setting is ignored instead of rejected.",
+            "line": 51,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "Processes after the join deadline are left running\n`join` waits on each process against one shared deadline and breaks once it passes, so processes later in the loop are never terminated. Those daemons keep flushing and producing to Kafka after the consumer has shut down.",
+            "line": 343,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "Test sleep is monkeypatched to a no-op\n`time.sleep` is monkeypatched to a no-op at line 15, so the added sleep returns immediately and gives the flusher thread no time to observe the drift change. The test then depends on the thread winning a race against `step.join()`, which is the flakiness the sleep was meant to remove.",
+            "line": 62,
+            "path": "tests/sentry/spans/consumers/process/test_consumer.py"
+          }
+        ],
+        "seconds": 107.1,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "isinstance check against multiprocessing.Process never matches spawn processes\n`self.mp_context` is a spawn context, so `make_process` yields `multiprocessing.context.SpawnProcess`, which is not a subclass of `multiprocessing.Process` (the default context's `ForkProcess` on Linux), so this guard is always false. A hung flusher is therefore never killed before `_create_process_for_shards` spawns its replacement, leaving two processes flushing the same shards and producing duplicate segments to buffered-segments. The same guard at line 346 means `join()` never terminates spawn processes, so shutdown leaves orphaned flusher processes running.",
+            "line": 254,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "join() breaks before terminating remaining flusher processes\nWhen the deadline expires, the loop breaks before calling terminate() on the current and remaining processes. The previous single-process version always terminated its process, so hung flusher processes now survive join() and keep running after shutdown or rebalance.",
+            "line": 341,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "Added sleep is a no-op because time.sleep is monkeypatched\nThe test patches time.sleep to a no-op at the top, so this time.sleep(0.1) does not wait at all. The flusher thread may not have processed the drift change before step.join(), making the test flaky.",
+            "line": 62,
+            "path": "tests/sentry/spans/consumers/process/test_consumer.py"
+          },
+          {
+            "body": "Negative --flusher-processes crashes the consumer with KeyError\n`--flusher-processes` is an unvalidated int, so a negative value makes `num_processes` negative and `process_to_shards_map` empty while the shard loop still runs. `i % -1` is 0 and the lookup raises `KeyError`, crashing the consumer at startup instead of rejecting the argument.",
+            "line": 65,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          },
+          {
+            "body": "wait_produce timer uses \"shards\" tag while siblings use \"shard\"\nThe produce, segment_size_bytes, and flusher_unhealthy metrics all tag the shard dimension as \"shard\", but wait_produce uses \"shards\". Dashboards and alerts keyed on the \"shard\" tag will miss wait_produce latency.",
+            "line": 199,
+            "path": "src/sentry/spans/consumers/process/flusher.py"
+          }
+        ],
+        "seconds": 210.0,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/getsentry/sentry/pull/93824"
+  },
+  "https://github.com/grafana/grafana/pull/103633": {
+    "golden_comments": [
+      {
+        "category": "security",
+        "comment": "The Check operation exhibits asymmetric cache trust logic: cached permission grants are trusted and returned immediately, but cached denials from the same permission cache are ignored, leading to a fresh database lookup. This allows stale cached grants to provide access to revoked resources, posing a security risk. ",
+        "severity": "High"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "The test comment says the cached permissions 'allow access', but the map stores false for dashboards:uid:dash1, so checkPermission will still treat this scope as not allowed.",
+        "severity": "Low"
+      },
+      {
+        "category": "data",
+        "comment": "The cache key construction in `userPermDenialCacheKey` uses simple string concatenation with underscores, which can lead to ambiguous keys and collision risks when any component contains underscores or is empty. This could result in incorrect denial cache hits, affecting user permissions.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "AuthZService: improve authz caching",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "`userPermDenialCacheKey` concatenates `name` and `parent` with a bare `_` separator and no escaping. Both are resource/folder identifiers taken from the request (`req.GetName()`, `req.GetFolder()`), which can contain `_`. Distinct tuples such as `(name=\"a\", parent=\"b_c\")` and `(name=\"a_b\", parent=\"c\")` therefore produce the same key (`...:action_a_b_c`), so a cached denial for one resource would be returned for a different one until the short TTL expires. This fails closed (it can only wrongly deny, not allow), but it is still an avoidable correctness bug. Use a separator that cannot appear in UIDs or hash/length-prefix the components, consistent with the fixed-field `userPermCacheKey`.",
+            "line": 31,
+            "path": "pkg/services/authz/rbac/cache.go"
+          }
+        ],
+        "seconds": 196.4,
+        "tool": "mira"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Denial cache key omits identity type and group/resource\nThe denial key is built from namespace, user UID, action, name and parent folder only, so a denial for one resource type (for example a dashboard named \"dash1\") is reused for a different resource type with the same name and action, and for anonymous or service-account callers whose UID is empty. A later Check for a different resource or identity that should be allowed returns Allowed:false for the cache TTL.",
+            "line": 116,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "Cached permission miss falls through to full DB fetch on every Check\nWhen getCachedIdentityPermissions returns a cached permission map that does not contain the requested resource, Check falls through to getIdentityPermissions, which re-queries the store and re-populates the cache on every request for a resource the user cannot access. This defeats the cache for all denied checks and adds a database round trip per request.",
+            "line": 123,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "Denials cached without invalidation on permission changes\nEvery negative Check result is written to permDenialCache for shortCacheTTL, and the cache is checked before the permission cache and before the database. A user granted access (for example by adding a team or role) continues to be denied until the denial entry expires, even though the permission cache would already reflect the new grant.",
+            "line": 153,
+            "path": "pkg/services/authz/rbac/service.go"
+          }
+        ],
+        "seconds": 4.3,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Negative permission cache hit falls through to database\nWhen the permission cache holds a scope map that does not grant the requested resource, checkPermission returns false and the code re-queries the store and re-sets the same entry. Every denied check on a cached user hits the database, the case the denial cache was added to avoid, and permissionCacheUsage is incremented twice for one request.",
+            "line": 131,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "In-process authz client loses its client-side cache\nThe in-process client now uses NoopCache instead of newRBACClient's 30s local cache, so every Check and List through the inproc channel reaches the RBAC service and its database. The service's permCache absorbs some of this, but the client-side cache layer is gone for the default non-cloud mode.",
+            "line": 241,
+            "path": "pkg/services/authz/rbac.go"
+          },
+          {
+            "body": "List treats all permission cache errors as misses\ngetCachedIdentityPermissions returns a non-nil error for TypeRenderService and for any store failure in GetUserIdentifiers, and List treats every non-nil error as a cache miss. A renderer list request therefore always reports a miss and re-enters getIdentityPermissions, and a transient identifier lookup failure is indistinguishable from a miss in the metric.",
+            "line": 181,
+            "path": "pkg/services/authz/rbac/service.go"
+          }
+        ],
+        "seconds": 215.5,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Denial cache key collides when name or parent contains underscore\nThe key concatenates `name` and `parent` with `_`, so a request for name `a_b` in folder `c` produces the same key as name `a` in folder `b_c`. A denial cached for one resource then denies the other for the 30s TTL.",
+            "line": 31,
+            "path": "pkg/services/authz/rbac/cache.go"
+          },
+          {
+            "body": "Denial cache key omits identity type, colliding anonymous and render-service entries\nAnonymous and render-service subjects both resolve to userUID \"0\" (see pkg/services/authn/clients/render.go and pkg/services/user/identity.go), so userPermDenialCacheKey produces the same key for both identity types. A denial cached for an anonymous request then short-circuits render-service checks for the same action, name and parent, denying a privileged identity that getRendererPermissions would allow (wildcard read).",
+            "line": 116,
+            "path": "pkg/services/authz/rbac/service.go"
+          },
+          {
+            "body": "Cache hit that denies is counted as a cache miss\nWhen `getCachedIdentityPermissions` returns a cached map and `checkPermission` returns false, control falls through to this line and increments `permission_cache_usage{cache_hit=\"false\"}`. The `cache_hit=\"true\"` counter is only incremented on the allow path, so the metric under-reports hits and over-reports misses.",
+            "line": 137,
+            "path": "pkg/services/authz/rbac/service.go"
+          }
+        ],
+        "seconds": 206.4,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/grafana/grafana/pull/103633"
+  },
+  "https://github.com/grafana/grafana/pull/79265": {
+    "golden_comments": [
+      {
+        "category": "concurrency",
+        "comment": "Race condition: Multiple concurrent requests could pass the device count check simultaneously and create devices beyond the limit. Consider using a database transaction or lock.",
+        "severity": "High"
+      },
+      {
+        "category": "bug",
+        "comment": "Anonymous authentication now fails entirely if anonDeviceService.TagDevice returns ErrDeviceLimitReached. Previously, device tagging was asynchronous and non-blocking. This change prevents anonymous users from authenticating when the device limit is reached.",
+        "severity": "Medium"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "The updateDevice function returns ErrDeviceLimitReached when rowsAffected == 0, but zero affected rows means the device doesn't exist or falls outside the time window, not that a limit was reached.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Time window calculation inconsistency: Using device.UpdatedAt.UTC().Add(-anonymousDeviceExpiration) as the lower bound but device.UpdatedAt as the current time may not match the intended logic. Consider using time.Now().UTC() consistently.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "The `tagDeviceUI` function populates the local cache with the device ID before the `CreateOrUpdateDevice` call. If `ErrDeviceLimitReached` is returned, the cache entry remains set, allowing subsequent requests to bypass the device limit until the cache expires after 29 minutes.",
+        "severity": "High"
+      }
+    ],
+    "pr_title": "Anonymous: Add configurable device limit",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "`ProvideAnonDBStore` gained a second parameter (`deviceLimit int64`), but the wire provider set still registers it at `pkg/server/wire.go:374` (`anonstore.ProvideAnonDBStore` + `wire.Bind(new(anonstore.AnonStore), new(*anonstore.AnonDBStore))`). Wire has no provider for `int64`, so injector generation will fail with \"no provider found for int64\", and the previously generated injector (which calls `ProvideAnonDBStore(db)`) no longer compiles against the new signature. Since `impl.go` now constructs the store itself from `cfg.AnonymousDeviceLimit`, either drop the wire registration of `ProvideAnonDBStore`/the `AnonStore` bind (and the now-unused `anonstore` import in wire.go), or pass the limit through wire (e.g. a `wire.Value`/provider derived from `*setting.Cfg`).",
+            "line": 52,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          },
+          {
+            "body": "The limit check is a classic check-then-write race: two concurrent requests from new devices can both run `CountDevices` while the count is still `limit - 1`, both fall through, and both INSERT \u2014 so the device table can exceed `AnonymousDeviceLimit` without bound under load (which is exactly the situation a limit is meant to cap). The `INSERT ... ON CONFLICT` below is already atomic, so consider enforcing the cap in the same statement (e.g. a conditional insert `... WHERE (SELECT COUNT(*) ...) < ?`), or serialise the check with an advisory/row lock, or accept a documented soft limit.",
+            "line": 110,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          },
+          {
+            "body": "Returning `ErrDeviceLimitReached` here is meant to deny the anonymous session, but the limit is only actually enforced once per device: `tagDeviceUI` in `impl.go` does `a.localCache.SetDefault(key, struct{}{})` *before* calling `CreateOrUpdateDevice`. So the first request from an over-limit device errors out, but every subsequent request within the cache TTL (29 min default / 15 min expiry) hits the cache and returns `nil`, and `Authenticate` grants the anonymous identity anyway. If the intent is to keep new devices out, the cache entry must not be written when tagging fails (set/invalidate only after a successful `CreateOrUpdateDevice`), or the limit error must be cached and re-returned.",
+            "line": 45,
+            "path": "pkg/services/anonymous/anonimpl/client.go"
+          },
+          {
+            "body": "`anonymousDeviceLimit = undefined;` infers the property type as exactly `undefined`, not `number | undefined`, so any consumer that actually reads the value (e.g. `config.anonymousDeviceLimit > 0`) hits a TS error such as \"operator '>' cannot be applied to types 'undefined' and 'number'\" and the field can never be assigned a number later. Add the explicit annotation, matching the existing `loginError: string | undefined = undefined;` pattern on line 85.",
+            "line": 97,
+            "path": "packages/grafana-runtime/src/config.ts"
+          }
+        ],
+        "seconds": 78.2,
+        "tool": "mira"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "updateDevice reports device limit reached when no row matches\nWhen the device limit is reached, CreateOrUpdateDevice calls updateDevice, which returns ErrDeviceLimitReached whenever rowsAffected is 0. A device that is new, expired, or has an updated_at outside the window also yields 0 rows, so the error is returned for reasons unrelated to the limit and the caller rejects the request.",
+            "line": 95,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          }
+        ],
+        "seconds": 3.4,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Device limit check is a non-atomic check-then-act\nThe limit check and insert are separate statements outside a transaction, so two concurrent requests for new devices can both read a count below the limit and both insert. The configured device limit is therefore not enforced under concurrent load.",
+            "line": 115,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          },
+          {
+            "body": "Device tagging moved onto synchronous auth path\nTagDevice now runs synchronously during authentication, so every anonymous request waits on a database round trip before the identity is returned. A slow or unavailable database now blocks or fails anonymous authentication for all requests, where the previous goroutine isolated that work.",
+            "line": 44,
+            "path": "pkg/services/anonymous/anonimpl/client.go"
+          }
+        ],
+        "seconds": 225.2,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Wire has no provider for the new int64 parameter\n`anonstore.ProvideAnonDBStore` is registered in `pkg/server/wire.go` and now requires an `int64`, but no provider or `wire.Value` for `int64` exists in the wire set, so `wire` generation fails with \"no provider found for int64\" and the server cannot be built. Passing the limit through `*setting.Cfg` (as `ProvideAnonymousDeviceService` already does) avoids the untyped primitive dependency.",
+            "line": 52,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          },
+          {
+            "body": "Device limit bypassed for the local cache TTL after rejection\n`tagDeviceUI` writes the device key into `localCache` before calling `CreateOrUpdateDevice`, and the new `return err` leaves that entry in place when the store rejects the device. Every subsequent anonymous request from that device within the 29 minute cache window returns `nil` from `tagDeviceUI`, so `Authenticate` succeeds and the device limit is not enforced.",
+            "line": 147,
+            "path": "pkg/services/anonymous/anonimpl/impl.go"
+          },
+          {
+            "body": "Device limit check is a count-then-insert race\nCreateOrUpdateDevice counts devices and then inserts in a separate statement with no transaction or lock, so concurrent requests from new devices all observe count < limit and all insert. The anonymous device limit can be exceeded by issuing parallel requests with distinct device IDs.",
+            "line": 110,
+            "path": "pkg/services/anonymous/anonimpl/anonstore/database.go"
+          }
+        ],
+        "seconds": 114.0,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/grafana/grafana/pull/79265"
+  },
+  "https://github.com/calcom/cal.com/pull/10600": {
+    "golden_comments": [
+      {
+        "category": "style",
+        "comment": "The exported function TwoFactor handles backup codes and is in BackupCode.tsx. Inconsistent naming.",
+        "severity": "Low"
+      },
+      {
+        "category": "doc_defect",
+        "comment": "Error message mentions 'backup code login' but this is a disable endpoint, not login",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "Backup code validation is case-sensitive due to the use of indexOf(). This causes validation to fail if a user enters uppercase hex characters, as backup codes should be case-insensitive for a better user experience.",
+        "severity": "Medium"
+      },
+      {
+        "category": "concurrency",
+        "comment": "Because backupCodes are decrypted and mutated in memory before being written back, two concurrent login requests using the same backupCode could both pass this check and update, so a single backup code may effectively be accepted more than once if used concurrently, weakening the intended one-time-use semantics.",
+        "severity": "High"
+      },
+      {
+        "category": "perf",
+        "comment": "Object URL for backup codes is not revoked on component unmount, leading to a potential memory leak. This can cause increased memory usage over time, especially if the component is mounted and unmounted frequently.",
+        "severity": "Low"
+      }
+    ],
+    "pr_title": "feat: 2fa backup codes",
+    "reviews": [
+      {
+        "review_comments": [],
+        "seconds": 182.1,
+        "tool": "mira"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Lost-access toggle button submits the form\nThe new Button has no type, so inside the Form it defaults to submit and clicking it runs handleDisable with the current values. The toggle then flips twoFactorLostAccess and clears the fields, so the user can trigger a disable request (and an error message) just by switching to backup-code entry.",
+            "line": 113,
+            "path": "apps/web/components/settings/DisableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Backup code formatter is used before initialization\nhandleSetup runs when the password form is submitted, but formatBackupCode is declared later as a const. The call at line 95 therefore throws a ReferenceError before the QR code step is reached, so enabling 2FA fails whenever the setup response is successful.",
+            "line": 95,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Malformed backupCodes JSON crashes disable endpoint\n`JSON.parse(symmetricDecrypt(user.backupCodes, ...))` has no error handling, so a corrupt or differently-keyed backupCodes value throws and the handler returns an unhandled 500 instead of a 400 error. The user is then unable to disable 2FA through this endpoint.",
+            "line": 58,
+            "path": "apps/web/pages/api/auth/two-factor/totp/disable.ts"
+          },
+          {
+            "body": "Malformed backupCodes JSON crashes login\n`JSON.parse(symmetricDecrypt(user.backupCodes, ...))` runs without a try/catch, so a corrupt or differently-keyed stored value throws an unhandled exception inside authorize. The login request then fails with a 500 instead of a recoverable error code, and the user cannot log in.",
+            "line": 139,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          }
+        ],
+        "seconds": 6.0,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Non-string backupCode crashes the disable handler\n`req.body.backupCode.replaceAll` throws a TypeError when `backupCode` is a number or object because the branch only checks truthiness. The handler has no try/catch, so the request returns 500 instead of `IncorrectBackupCode`.",
+            "line": 61,
+            "path": "apps/web/pages/api/auth/two-factor/totp/disable.ts"
+          },
+          {
+            "body": "Non-string backupCode throws in authorize\n`credentials.backupCode.replaceAll` assumes a string, but the value comes from the request body. A non-string value throws inside `authorize` and surfaces as an internal error instead of `IncorrectBackupCode`.",
+            "line": 144,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          },
+          {
+            "body": "Exhausted backup codes are never reported as missing\nThe login path replaces a used code with `null` but never checks whether the array is empty, so an exhausted set is never reported as missing. The `null` entries are also never pruned, so the stored array grows with each use.",
+            "line": 148,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          },
+          {
+            "body": "Clipboard write failure is unhandled and still shows success toast\n`navigator.clipboard.writeText` returns a promise that is not awaited or caught, so when the clipboard API is unavailable or denied the rejection is unhandled and the success toast still shows.",
+            "line": 278,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Backup codes have low entropy and are stored reversibly\n`crypto.randomBytes(5).toString(\"hex\")` gives only 40 bits of entropy, and the codes are encrypted rather than hashed, so a database read plus the encryption key yields usable codes.",
+            "line": 61,
+            "path": "apps/web/pages/api/auth/two-factor/totp/setup.ts"
+          }
+        ],
+        "seconds": 136.6,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Backup code login skips password verification when totpCode is also sent\nThe password check at line 121 is gated on `!credentials.totpCode`, so a request carrying any non-empty `totpCode` plus a `backupCode` reaches the new backup-code branch without the password ever being verified. A leaked backup code alone then authenticates the account, so the second factor becomes a single factor.",
+            "line": 131,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          },
+          {
+            "body": "Closing the dialog via Escape or outside click skips onEnable and resetState\n`onEnable()` and `resetState()` are only invoked from the Close button, but Radix `Dialog` also closes on Escape and outside click, which calls `onOpenChange` in `two-factor-auth.tsx` and only flips `enableModalOpen`. The user's 2FA is already enabled server-side, yet the parent never invalidates `viewer.me`, so the switch stays unchecked, and reopening the modal resumes at the backup-codes step because `step` was never reset.",
+            "line": 269,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Backup code consumption is a non-atomic read-modify-write\nThe code is looked up in a decrypted array and the array is rewritten in a separate update, with no lock or conditional write. Two concurrent logins with the same backup code both pass the `indexOf` check and both succeed, and two concurrent logins with different codes can silently restore a code the other request consumed.",
+            "line": 148,
+            "path": "packages/features/auth/lib/next-auth-options.ts"
+          },
+          {
+            "body": "Object URL for backup codes is never revoked on unmount\n`URL.createObjectURL` is only revoked when a new URL is created in a later `handleSetup` call, so the blob URL and its backup-code contents stay alive for the lifetime of the page after the modal closes. Add a cleanup effect that revokes `backupCodesUrl` on unmount.",
+            "line": 99,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "Clipboard write is not awaited and success toast fires regardless\n`navigator.clipboard.writeText` returns a promise that rejects when clipboard permission is denied or the page is not focused, and the rejection is unhandled while `showToast(..., \"success\")` still runs. The user is told the backup codes were copied even though nothing was written.",
+            "line": 278,
+            "path": "apps/web/components/settings/EnableTwoFactorModal.tsx"
+          },
+          {
+            "body": "tabIndex={-1} removes keyboard access to the password visibility toggle\nThe show/hide password control is now skipped by Tab, so keyboard-only users cannot toggle password visibility on any `PasswordField` in the app. The button already has `type=\"button\"` and an `sr-only` label, so it was previously reachable and announced.",
+            "line": 49,
+            "path": "packages/ui/components/form/inputs/Input.tsx"
+          }
+        ],
+        "seconds": 353.7,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/calcom/cal.com/pull/10600"
+  },
+  "https://github.com/calcom/cal.com/pull/8087": {
+    "golden_comments": [
+      {
+        "category": "speculative",
+        "comment": "Consider adding try-catch around the await to handle import failures gracefully",
+        "severity": "Low"
+      },
+      {
+        "category": "concurrency",
+        "comment": "The code uses forEach with async callbacks, which causes asynchronous operations (e.g., calendar/video event deletions, payment refunds) to run concurrently without being awaited. This 'fire-and-forget' behavior leads to unhandled promise rejections, race conditions, and incomplete cleanup, as surrounding try-catch blocks cannot properly handle errors from these unawaited promises. Replace forEach with for...of loops or Promise.all() with map() to ensure proper sequential execution and error handling.",
+        "severity": "Critical"
+      }
+    ],
+    "pr_title": "Async import of the appStore packages",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "The callback was changed from a sync function to an `async` one so it can `await getCalendar(...)`. But `Array.prototype.forEach` does **not** await its callback and does **not** propagate rejections \u2014 the surrounding `try { ... } catch (error)` at line 135 only covers the synchronous call to `forEach`, which now returns immediately. If `getCalendar` (which now awaits a dynamic `import()`) or `deleteEvent` rejects, the rejection becomes an **unhandled promise rejection** and is silently dropped instead of being logged by the catch block that was clearly written to handle it.\n\nUse a `for...of` loop with `await`, or `await Promise.all(bookingRefsFiltered.map(async (bookingRef) => { ... }))`, so the work is awaited and errors stay inside the `try`.",
+            "line": 125,
+            "path": "packages/app-store/vital/lib/reschedule.ts"
+          },
+          {
+            "body": "Same regression as the parallel change: the callback was made `async` so it can `await getCalendar(...)`, but `forEach` does not await its callback and does not propagate rejections. The `try { ... } catch (error)` block around this `forEach` will no longer catch errors from `getCalendar` (now async, backed by a dynamic `import()`) or `deleteEvent`; those become unhandled promise rejections that are silently lost instead of being logged.\n\nUse a `for...of` loop with `await`, or `await Promise.all(bookingRefsFiltered.map(async (bookingRef) => { ... }))`.",
+            "line": 125,
+            "path": "packages/app-store/wipemycalother/lib/reschedule.ts"
+          },
+          {
+            "body": "The callback was changed to `async` so it can `await getCalendar(...)`, but `forEach` neither awaits the callback nor propagates its rejections. The returned `calendar?.deleteEvent(...)` / `deleteMeeting(...)` promises are discarded, and now that `getCalendar` awaits a dynamic `import()`, the deletion may still be in flight \u2014 or reject as an unhandled promise rejection \u2014 after the surrounding reschedule logic (e.g. `sendRequestRescheduleEmail`, building the new event) has already continued. Previously `getCalendar` was synchronous, so this was at least initiated eagerly and deterministically.\n\nCollect the promises and `await Promise.all(bookingRefsFiltered.map(async (bookingRef) => { ... }))`, or use a `for...of` loop, so the deletions complete before proceeding and their errors surface.",
+            "line": 553,
+            "path": "packages/trpc/server/routers/viewer/bookings.tsx"
+          },
+          {
+            "body": "Now that `getCalendar` returns a `Promise`, this callback was made `async`, but `Array.prototype.forEach` discards the returned promises. Two consequences:\n\n1. The `deleteEvent` / `deleteMeeting` calls fired here are no longer awaited before the code at line 569+ (`sendRequestRescheduleEmail`, etc.) runs, so the old booking's calendar/video event can be deleted *after* the reschedule email is sent \u2014 or not deleted at all if the request finishes first. The rescheduled event can be left dangling on the external calendar, which is exactly what this block exists to prevent.\n2. Any rejection from `getCalendar(...)` (the app module import is now a dynamic `import()`, so it can reject) or from `deleteEvent` becomes an unhandled promise rejection instead of a handled error.\n\nUse a `for...of` loop (or `Promise.all(bookingRefsFiltered.map(async ...))`) so the deletions are awaited, matching the pattern already adopted in `handleCancelBooking` (lines ~481-486).",
+            "line": 553,
+            "path": "packages/trpc/server/routers/viewer/bookings.tsx"
+          }
+        ],
+        "seconds": 70.1,
+        "tool": "mira"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Async forEach callbacks are not awaited\nforEach ignores the promises returned by its async callback, so the surrounding try/catch cannot catch rejections from getCalendar or deleteEvent and the function returns before calendar cleanup finishes. A failed calendar deletion becomes an unhandled rejection and the reschedule reports success while the old event remains.",
+            "line": 125,
+            "path": "packages/app-store/wipemycalother/lib/reschedule.ts"
+          },
+          {
+            "body": "forEach async callback is not awaited\nThe callback passed to forEach is now async, but forEach ignores returned promises, so the reschedule handler continues before deleteEvent resolves. Any rejection from getCalendar or deleteEvent becomes an unhandled rejection, and the surrounding try/catch no longer catches it.",
+            "line": 553,
+            "path": "packages/trpc/server/routers/viewer/bookings.tsx"
+          },
+          {
+            "body": "Async forEach callback is not awaited\nThe async callback passed to forEach is not awaited by Reschedule, so calendar and video-reference deletions can still be running after the function returns. A rejected getCalendar or deleteEvent promise is also detached from the surrounding try/catch.",
+            "line": 125,
+            "path": "packages/app-store/vital/lib/reschedule.ts"
+          },
+          {
+            "body": "Async forEach callback is not awaited\nThe callback passed to forEach is async, so the handler continues without waiting for getCalendar or the calendar update operations. The request can finish while updates are still pending, and rejected promises from the callback are not propagated to the handler.",
+            "line": 461,
+            "path": "packages/features/bookings/lib/handleCancelBooking.ts"
+          }
+        ],
+        "seconds": 3.9,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Recurring booking calendar deletions are no longer awaited\nThe `forEach` callback is async, so `await getCalendar(credential)` suspends it and `apiDeletes.push(...)` runs after the loop has already returned. `Promise.all(prismaPromises.concat(apiDeletes))` at line 652 therefore sees an empty array and the response is sent before the calendar deletions complete, so they can be lost when the request ends. The non-recurring branch at lines 480-483 was converted to a `for...of` loop for exactly this reason; the recurring branch was not.",
+            "line": 461,
+            "path": "packages/features/bookings/lib/handleCancelBooking.ts"
+          },
+          {
+            "body": "Async forEach makes the surrounding try/catch ineffective\n`forEach` discards the promise returned by the async callback, so a rejection from `await getCalendar(...)` (or from `deleteEvent`) is not caught by the `try/catch` at line 124 and becomes an unhandled rejection instead of being logged. The same `forEach(async ...)` change was made in `packages/app-store/wipemycalother/lib/reschedule.ts` and `packages/trpc/server/routers/viewer/bookings.tsx`.",
+            "line": 125,
+            "path": "packages/app-store/vital/lib/reschedule.ts"
+          }
+        ],
+        "seconds": 66.6,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "async forEach callback escapes the surrounding try/catch\n`forEach` does not await its callback, so rejections from `getCalendar` or `deleteEvent` are no longer caught by the `try` block at line 135 and become unhandled promise rejections. The function also continues to `sendRequestRescheduleEmail` before the calendar deletions have finished.",
+            "line": 125,
+            "path": "packages/app-store/vital/lib/reschedule.ts"
+          },
+          {
+            "body": "Async forEach leaves recurring calendar deletions unawaited\nThe callback now awaits getCalendar, so it returns at the first await and the pushes into apiDeletes happen after the loop has finished. `await Promise.all(prismaPromises.concat(apiDeletes))` at line 652 can therefore run against an empty array, and the handler returns before the external calendar events are deleted. Rejections from the callback become unhandled promise rejections instead of being reported.",
+            "line": 461,
+            "path": "packages/features/bookings/lib/handleCancelBooking.ts"
+          },
+          {
+            "body": "requestReschedule returns before calendar events are deleted\nThe `forEach` callback is now async, so the mutation resolves while `getCalendar` and `deleteEvent` are still in flight and any rejection is unhandled. The old calendar event can remain on the user's calendar after the reschedule request has been acknowledged.",
+            "line": 553,
+            "path": "packages/trpc/server/routers/viewer/bookings.tsx"
+          }
+        ],
+        "seconds": 119.4,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/calcom/cal.com/pull/8087"
+  },
+  "https://github.com/keycloak/keycloak/pull/33832": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "Returns wrong provider (default keystore instead of BouncyCastle)",
+        "severity": "High"
+      },
+      {
+        "category": "perf",
+        "comment": "Dead code exists where ASN1Encoder instances are created and written to, but their results are immediately discarded. The actual encoding is performed by new ASN1Encoder instances created in the subsequent return statement, rendering the earlier operations useless.",
+        "severity": "Low"
+      },
+      {
+        "category": "bug",
+        "comment": "When length starts at -1 from indefinite-length encoding, the arithmetic 'length = length - bytes.length' will behave unexpectedly, potentially leading to incorrect processing of encoded data.",
+        "severity": "Medium"
+      },
+      {
+        "category": "speculative",
+        "comment": "Abstract order() method on CryptoProvider may break backward compatibility with existing implementations",
+        "severity": "Low"
+      }
+    ],
+    "pr_title": "Add AuthzClientCryptoProvider for authorization client cryptographic operations",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "`order()` is added to the public `CryptoProvider` SPI without a default implementation. Every implementer outside this repo (custom/Quarkus extensions, downstream providers) now fails to compile, which is exactly the break pattern this interface has avoided for its other additions.\n\nAll four in-repo implementations were updated here, so give the method a `default` returning `0`; the ordering in `CryptoIntegration.detectProvider` still works unchanged, and the new `AuthzClientCryptoProvider` (100) and the BC-based providers (200) keep their relative precedence over any legacy implementer.",
+            "line": 44,
+            "path": "common/src/main/java/org/keycloak/common/crypto/CryptoProvider.java"
+          },
+          {
+            "body": "These two statements create and write to throw-away `ASN1Encoder` instances; their result is never used. Only the encoder built at line 117 (`writeDerSeq(...)`) is returned, so lines 114-115 are dead work and make the method look like it encodes twice. They can simply be deleted.\n\nThe `return` below already builds both INTEGER encoders inline, so removing these lines does not change behavior.",
+            "line": 114,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/AuthzClientCryptoProvider.java"
+          }
+        ],
+        "seconds": 61.5,
+        "tool": "mira"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Indefinite-length sequence loops forever\nreadLength returns -1 for the indefinite-length form 0x80, and readSequence then enters while (length > 0) with length = -1, so the loop body never runs and an empty list is returned instead of the sequence contents. Any DER/BER signature using indefinite length is silently misparsed.",
+            "line": 60,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/ASN1Decoder.java"
+          },
+          {
+            "body": "DER INTEGER decoded as signed BigInteger\nreadInteger passes the raw content bytes to new BigInteger(byte[]), which treats them as two's complement. A DER INTEGER whose leading byte has the high bit set (the normal case for ECDSA r or s) decodes as a negative number, so asn1derToConcatenatedRS produces a wrong signature value.",
+            "line": 73,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/ASN1Decoder.java"
+          },
+          {
+            "body": "ECDSA r and s parsed as negative when high bit set\nr and s are copied into a zero-padded array and passed to the BigInteger(byte[]) constructor, which interprets the value as two's complement. When the first byte of r or s has its high bit set (about half of all signatures), the resulting BigInteger is negative, so the DER encoding contains a negative INTEGER and the signature is rejected by any verifier.",
+            "line": 111,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/AuthzClientCryptoProvider.java"
+          },
+          {
+            "body": "Both FIPS and default providers have equal order, selection is nondeterministic\nFIPS1402Provider.order() and DefaultCryptoProvider.order() both return 200, so when both are on the classpath the reversed sort leaves their relative order to the ServiceLoader iteration order, which depends on classpath ordering. The previously thrown IllegalStateException is gone, so a FIPS deployment can silently select DefaultCryptoProvider and run non-FIPS crypto instead of failing fast.",
+            "line": 57,
+            "path": "common/src/main/java/org/keycloak/common/crypto/CryptoIntegration.java"
+          },
+          {
+            "body": "readNext double-counts header bytes in length\nreadNext reads the tag and length (incrementing count), then adds reset()'s count to the content length and reads that many bytes. The header bytes are already consumed, so the returned array includes the header plus length bytes of content, and the caller's length -= bytes.length in readSequence subtracts more than the element's actual size, corrupting the sequence walk.",
+            "line": 81,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/ASN1Decoder.java"
+          },
+          {
+            "body": "getBouncyCastleProvider returns the default KeyStore provider\nThe method is named for the BouncyCastle provider but returns the provider of the default KeyStore type (typically SunJCE/SunEC). Callers that use this provider to obtain BouncyCastle-specific algorithms or to register it will get the wrong provider and fail with NoSuchAlgorithmException.",
+            "line": 63,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/AuthzClientCryptoProvider.java"
+          }
+        ],
+        "seconds": 7.0,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "AuthzClient.create cannot select its own crypto provider once crypto is initialised\nCryptoIntegration.init is static, process-wide and first-call-wins, so the first AuthzClient.create() fixes the CryptoProvider for the whole JVM. In a JVM that already initialised crypto (a server or test harness that loaded DefaultCryptoProvider), this call is a no-op and the authz client silently uses that provider instead of AuthzClientCryptoProvider, whose ECDSA methods are the only ones implemented.",
+            "line": 95,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/AuthzClient.java"
+          },
+          {
+            "body": "readSequence does not verify the sequence length against its children\nreadSequence subtracts bytes.length from length, but readNext returns the whole TLV including its header, so the loop can overshoot the declared sequence length and consume bytes from the next element. A sequence whose declared length is not the sum of its children's TLV lengths is accepted and mis-parsed instead of rejected.",
+            "line": 60,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/ASN1Decoder.java"
+          },
+          {
+            "body": "getBouncyCastleProvider returns the default KeyStore provider\ngetBouncyCastleProvider returns the default KeyStore provider (typically SunJCE) instead of a BouncyCastle provider, so callers looking up BC algorithms through it get a provider that lacks them. The method name and interface contract both promise a BouncyCastle provider.",
+            "line": 63,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/AuthzClientCryptoProvider.java"
+          },
+          {
+            "body": "ECDSA test only checks round-trip, not the DER encoding itself\nThe test only asserts that the two conversions round-trip to the same bytes, so an encoder that emits wrong but self-consistent DER (for example negative INTEGERs, as the current implementation does) still passes. Comparing against the original signature bytes or a known DER vector would catch it.",
+            "line": 56,
+            "path": "authz/client/src/test/java/org/keycloak/authorization/client/test/ECDSAAlgorithmTest.java"
+          }
+        ],
+        "seconds": 115.0,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "getBouncyCastleProvider returns the JVM default KeyStore provider\nKeyStore.getInstance(KeyStore.getDefaultType()).getProvider() yields the platform keystore provider (for example SUN), not BouncyCastle, so BouncyIntegration.PROVIDER is initialised to that name. Any code that then calls Signature.getInstance(alg, BouncyIntegration.PROVIDER) or similar gets the wrong provider or a NoSuchProviderException.",
+            "line": 63,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/AuthzClientCryptoProvider.java"
+          },
+          {
+            "body": "Two ASN1Encoder instances are built and discarded\nBoth statements construct an `ASN1Encoder`, write one integer into it, and discard the result; the actual encoding happens in the `writeDerSeq` call that follows. The two lines are dead work and suggest the integers are encoded twice.",
+            "line": 114,
+            "path": "authz/client/src/main/java/org/keycloak/authorization/client/util/crypto/AuthzClientCryptoProvider.java"
+          }
+        ],
+        "seconds": 98.8,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/33832"
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "The downsize method is defined twice. The second definition, which expects a single dimensions string parameter, overrides the first, which expected separate max_width and max_height parameters. This makes the original method unreachable and breaks existing code that calls it with separate width and height arguments.",
+        "severity": "Medium"
+      },
+      {
+        "category": "bug",
+        "comment": "Hardcoding maxSizeKB = 10 * 1024 ignores Discourse.SiteSettings['max_' + type + '_size_kb'], so the client-side limit can diverge from server-side and per-type settings (also applies to the 413 handler below).",
+        "severity": "Low"
+      },
+      {
+        "category": "data",
+        "comment": "Passing 80% as the dimensions can fail for animated GIFs when allow_animated_thumbnails is true, since the animated path uses gifsicle --resize-fit which expects WxH geometry, not a percentage; downsizing would then silently fail.",
+        "severity": "Medium"
+      },
+      {
+        "category": "bug",
+        "comment": "The loop checking `tempfile.size` may never terminate correctly due to stale cached size, leading to potential infinite loops or incorrect file handling after modifications.",
+        "severity": "Medium"
+      }
+    ],
+    "pr_title": "FEATURE: automatically downsize large images",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "This adds a second `self.downsize(from, to, dimensions, opts={})` while the existing `self.downsize(from, to, max_width, max_height, opts={})` at lines 145-147 is left in place. Ruby does not overload methods \u2014 the later definition wins, so the 4-arg version is dead and `downsize` now accepts at most 4 arguments (`3..4`). `app/jobs/regular/resize_emoji.rb:14` still calls `OptimizedImage.downsize(path, path, 100, 100, opts)` with 5 positional arguments, which will raise `ArgumentError: wrong number of arguments (given 5, expected 3..4)` on every ResizeEmoji job.",
+            "line": 149,
+            "path": "app/models/optimized_image.rb"
+          },
+          {
+            "body": "`validateUploadedFile` is shared by both image and attachment uploads (`type` is set to `'image'` or `'attachment'` at line 158), but this now hardcodes `10 * 1024` for every type. Previously it used `Discourse.SiteSettings['max_' + type + '_size_kb']`. The server-side `Validators::UploadValidator#maximum_file_size` still rejects attachments larger than `max_attachment_size_kb`, so an attachment between the configured limit and 10MB will pass client validation and then be rejected server-side with a confusing error. Only image uploads should get the raised 10MB ceiling (since the server now downsizes them); attachments should keep respecting the configured limit.",
+            "line": 182,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          },
+          {
+            "body": "The API download path now uses a hardcoded `10.megabytes` instead of `SiteSetting.max_image_size_kb.kilobytes`. This bypasses the admin-configured upload limit for this endpoint: an authenticated API client can force the server to fetch and store up to 10MB irrespective of the configured cap (which may be 0 / disabled, or much smaller).\n\nThe new size-reduction block only runs for files whose name passes `FileHelper.is_image?`, so non-image uploads (e.g. `type=avatar` with a `.zip`/`.pdf` name, or attachments) are stored at up to 10MB with no reduction and no configured-limit check \u2014 `Upload.create_for` does not validate `filesize` against any setting (see `app/models/upload.rb:59-150`).\n\nRaising the byte ceiling also enlarges the ImageMagick decompression-bomb surface: a small JPEG/PNG with enormous pixel dimensions now gets fully decoded up to 10MB, which previously was bounded by `max_image_size_kb`. Use the site setting (or the max of the relevant settings) as the ceiling rather than a literal.",
+            "line": 55,
+            "path": "app/controllers/uploads_controller.rb"
+          }
+        ],
+        "seconds": 72.3,
+        "tool": "mira"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Downsize call passes invalid dimensions to OptimizedImage\nOptimizedImage.downsize now expects a dimensions string like \"100x100\", but this call passes \"80%\" as max_width and omits max_height, so the interpolated dimensions become \"80%x\". The resulting ImageMagick downsize instruction is malformed and the loop never reduces the file, leaving oversized uploads to fail at Upload.create_for.",
+            "line": 67,
+            "path": "app/controllers/uploads_controller.rb"
+          },
+          {
+            "body": "Client size check ignores configured max size setting\nThe client now always validates against 10MB instead of Discourse.SiteSettings['max_' + type + '_size_kb'], so when an admin sets a smaller limit the browser accepts files the server will reject, and the error message reports the wrong max_size_kb.",
+            "line": 182,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          },
+          {
+            "body": "API download limit hardcoded to 10MB ignoring site setting\nThe download cap was changed from SiteSetting.max_image_size_kb to a fixed 10.megabytes, so an admin who lowers max_image_size_kb to restrict uploads still allows API URL fetches up to 10MB. This bypasses the configured limit and can be used to pull large remote files into the server.",
+            "line": 55,
+            "path": "app/controllers/uploads_controller.rb"
+          }
+        ],
+        "seconds": 4.1,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "`downsize` call with a percentage string only works via the shadowing overload\nThe new call site passes `\"80%\"` as the third argument, which the surviving width/height signature would interpolate into `80%x` and hand to ImageMagick as `-resize 80%x\\>`. The call only works because the shadowing definition at line 149 happens to accept a dimensions string, so the two definitions cannot both be kept.",
+            "line": 146,
+            "path": "app/models/optimized_image.rb"
+          },
+          {
+            "body": "Duplicate `downsize` definition shadows width/height overload\nThe new four-argument `downsize` has the same arity as the existing `downsize(from, to, max_width, max_height, opts={})` and is defined after it, so it shadows the original method entirely. Existing callers that pass a width and height, such as `OptimizedImage.downsize(path, path, 100, 100)`, now hit the new definition, which treats the third argument as the dimensions string and drops the fourth, producing `-resize 100\\>` instead of `-resize 100x100\\>` and silently ignoring the height.",
+            "line": 149,
+            "path": "app/models/optimized_image.rb"
+          },
+          {
+            "body": "Client upload size check ignores the configured site setting\nThe client-side size check no longer reads `max_<type>_size_kb`, so a site that sets `max_image_size_kb` or `max_attachment_size_kb` below 10MB now lets the browser accept the file and only fails after the upload round trip. The alert also reports 10240 KB to the user regardless of the configured limit.",
+            "line": 182,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          },
+          {
+            "body": "API URL download cap hardcoded to 10MB, ignoring the site setting\nThe API download cap is now a hardcoded 10MB instead of `SiteSetting.max_image_size_kb`, so a site configured with a smaller limit will download and store files up to 10MB through the API path. The downsize block below only applies to images, so non-image attachments bypass the configured limit entirely.",
+            "line": 55,
+            "path": "app/controllers/uploads_controller.rb"
+          }
+        ],
+        "seconds": 130.6,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Second `self.downsize` definition shadows the 5-argument version and breaks ResizeEmoji\nThe new 4-argument `self.downsize(from, to, dimensions, opts={})` is defined after the existing 5-argument `self.downsize(from, to, max_width, max_height, opts={})` at line 145, so the later definition replaces the earlier one. `OptimizedImage.downsize(path, path, 100, 100, opts)` in `app/jobs/regular/resize_emoji.rb:14` now passes 5 arguments to a method that accepts at most 4 and raises `ArgumentError`, breaking emoji resizing.",
+            "line": 149,
+            "path": "app/models/optimized_image.rb"
+          },
+          {
+            "body": "Hardcoded 10MB client limit ignores max_image_size_kb and max_attachment_size_kb\nThe client-side size check no longer reads `Discourse.SiteSettings['max_' + type + '_size_kb']`, so it ignores the configured image and attachment limits and treats both types as 10MB. A site configured with a 3MB limit lets a 5MB attachment pass client validation and then fail server-side in `Validators::UploadValidator#maximum_file_size`, and the alert reports 10240kb regardless of the setting.",
+            "line": 182,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          },
+          {
+            "body": "API URL download cap hardcoded to 10MB instead of max_image_size_kb\nThe API URL download cap is now a fixed `10.megabytes` instead of `SiteSetting.max_image_size_kb.kilobytes`. A site that lowered `max_image_size_kb` to limit disk and bandwidth use will still fetch up to 10MB from a remote URL before the upload validator rejects it.",
+            "line": 55,
+            "path": "app/controllers/uploads_controller.rb"
+          },
+          {
+            "body": "Oversized animated GIF uploads are flattened to a single frame\n`OptimizedImage.downsize` selects `downsize_instructions` unless `allow_animation` is set, and that instruction uses `convert #{from}[0]`, which keeps only the first frame. When `allow_animated_thumbnails` is disabled, an oversized animated GIF upload is silently flattened to a static image before being stored as the original.",
+            "line": 67,
+            "path": "app/controllers/uploads_controller.rb"
+          },
+          {
+            "body": "413 error message reports hardcoded 10240kb instead of configured limit\nThe 413 branch now reports a hardcoded 10240kb in the `file_too_large` alert instead of `Discourse.SiteSettings.max_image_size_kb`. Users on sites with a smaller configured limit are told the maximum is 10MB, which contradicts the actual server limit.",
+            "line": 246,
+            "path": "app/assets/javascripts/discourse/lib/utilities.js"
+          }
+        ],
+        "seconds": 91.3,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/1"
+  },
+  "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2": {
+    "golden_comments": [
+      {
+        "category": "bug",
+        "comment": "logic: Potential nil pointer exception - if no TopicUser record exists, tu will be nil and calling methods on it will crash",
+        "severity": "High"
+      },
+      {
+        "category": "style",
+        "comment": "Typo in property name: 'stopNotificiationsText' should be 'stopNotificationsText' (missing 'n' in 'Notifications')",
+        "severity": "Low"
+      }
+    ],
+    "pr_title": "FEATURE: per-topic unsubscribe option in emails",
+    "reviews": [
+      {
+        "review_comments": [
+          {
+            "body": "`{{{stopNotificiationsText}}}` renders unescaped HTML, and the string it renders is built in `topic-unsubscribe.js.es6` by `I18n.t(\"topic.unsubscribe.stop_notifications\", { title: this.get(\"model.fancyTitle\") })`. The client I18n implementation does a plain `message.replace(regex, value)` (see `app/assets/javascripts/locales/i18n.js`, `I18n.interpolate`), so `title` is injected verbatim with no escaping; the locale string is `\"You will stop receiving notifications for <strong>{{title}}</strong>.\"`, so the escaping must happen on `title`. Because the topic title is attacker-controlled user content (any user who can create a topic), a title like `<img src=x onerror=alert(document.cookie)>` executes script on the app origin whenever any user opens `/t/:slug/:id/unsubscribe` \u2014 including via a mailed unsubscribe link. This is stored XSS on an authenticated session.",
+            "line": 3,
+            "path": "app/assets/javascripts/discourse/templates/topic/unsubscribe.hbs"
+          },
+          {
+            "body": "`TopicUser.find_by(...)` returns `nil` when there is no `TopicUser` row for this user/topic (e.g. an authenticated user who never interacted with the topic opens `/t/:id/unsubscribe`). The very next line calls `tu.notification_level`, which raises `NoMethodError` and returns a 500. Guard against `nil` before mutating and saving.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          },
+          {
+            "body": "`tu = TopicUser.find_by(user_id: current_user.id, topic_id: params[:topic_id])` returns `nil` whenever the user has never interacted with the topic in a way that created a `TopicUser` row (very common \u2014 e.g. a user who received an email for a topic they only visited anonymously, or a brand-new record). `tu.notification_level` on line 107 then raises `NoMethodError` \u2192 500 instead of unsubscribing. Even when a row exists, `notification_level` is nullable in this schema, so `nil > TopicUser.notification_levels[:regular]` raises the same error. The action should create the row (e.g. via `TopicUser.change`/`find_or_create_by`) and handle a nil `notification_level` defaulting to `regular`.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          },
+          {
+            "body": "The route is declared as top-level `topicUnsubscribe`, which Discourse/Ember resolves to the dashed module name `topic-unsubscribe` for its controller, view and template (note the accompanying `controllers/topic-unsubscribe.js.es6` and `views/topic-unsubscribe.js.es6` are both dashed). But the template for this screen was added at `templates/topic/unsubscribe.hbs`, i.e. the nested key `topic/unsubscribe`. That key only matches a nested route named `topic.unsubscribe`, not a top-level `topicUnsubscribe`, so the template won't be found and the unsubscribe page will fail to render. Either rename the template to `templates/topic-unsubscribe.hbs`, or nest the route under the `topic` resource.",
+            "line": 13,
+            "path": "app/assets/javascripts/discourse/routes/app-route-map.js.es6"
+          }
+        ],
+        "seconds": 95.8,
+        "tool": "mira"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Unsubscribe crashes when no TopicUser row exists\nA user who has never visited the topic has no TopicUser row, so `TopicUser.find_by` returns nil and `tu.notification_level` raises NoMethodError. The unsubscribe link is reachable from emails for topics the user may not have opened, so this is a 500 instead of a redirect or no-op.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          }
+        ],
+        "seconds": 8.8,
+        "tool": "nitpick-fast"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "Unsubscribe crashes when no TopicUser row exists\nA user who has never visited the topic has no TopicUser row, so find_by returns nil and the next line raises NoMethodError on notification_level. The unsubscribe link is mailed to users who can lack a row for that topic, so the 500 is reachable from the email link.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          }
+        ],
+        "seconds": 174.3,
+        "tool": "nitpick"
+      },
+      {
+        "review_comments": [
+          {
+            "body": "unsubscribe crashes when no TopicUser row exists\n`TopicUser.find_by` returns nil for any user without a row for this topic, and the next line dereferences `tu.notification_level`, raising NoMethodError and a 500. This is reachable whenever the unsubscribe URL is opened by a logged-in account other than the one that was emailed (forwarded mail, second account) or after the row is removed.",
+            "line": 105,
+            "path": "app/controllers/topics_controller.rb"
+          },
+          {
+            "body": "State-changing GET endpoint with no CSRF protection\nThe new `unsubscribe` action mutates `TopicUser.notification_level` on a GET, and Rails' `protect_from_forgery` only verifies non-GET requests, so no CSRF token is checked. Any third-party page can embed `<img src=\"https://forum/t/<slug>/<id>/unsubscribe\">` and silently mute or unmute the victim's notifications for that topic. `skip_before_filter :check_xhr` on line 32 removes the remaining XHR requirement, so a plain cross-site GET reaches the action.",
+            "line": 98,
+            "path": "app/controllers/topics_controller.rb"
+          }
+        ],
+        "seconds": 87.7,
+        "tool": "nitpick-deep"
+      }
+    ],
+    "url": "https://github.com/ai-code-review-evaluation/discourse-graphite/pull/2"
+  }
+}
