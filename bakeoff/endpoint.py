@@ -28,6 +28,8 @@ class Endpoint:
             # OpenHands pins a prompt_cache_key to every conversation and has no setting to omit it, so a
             # gateway that refuses fields a spend cap cannot see (nitpick's does) answers it with a 400.
             env.update(LLM_API_KEY=key, LLM_BASE_URL=self.base_url, LLM_MODEL=f"openai/{self.model}")
+        if tool.startswith("nitpick") and "NITPICK_USER_CONFIG" in base:
+            env["NITPICK_USER_CONFIG"] = base["NITPICK_USER_CONFIG"]
         return env
 
     def prepare(self, tool: str, scratch: Path, repo: Path) -> list[str]:
@@ -46,7 +48,7 @@ class Endpoint:
                 f"  api_key_env: {KEY_VARIABLE}\n"
             )
             return ["--config", str(path), "--no-walkthrough"]
-        if tool in ("nitpick", "nitpick-deep"):
+        if tool in ("nitpick", "nitpick-fast", "nitpick-deep"):
             roles = "".join(
                 f"  {role}:\n    provider: nitpick\n    model: {json.dumps(self.model)}\n"
                 for role in ("default", "review", "triage", "fix")
